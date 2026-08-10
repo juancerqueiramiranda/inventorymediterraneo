@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Inventário | Mediterrâneo School Inventory</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body data-page="inventory">
+    <main class="inventory-page">
+      <section class="inventory-card">
+        <header class="inventory-header">
+          <div class="inventory-brand">
+            <img src="img/png.mediterraneo.png" alt="Logo Mediterrâneo" />
+            <div>
+              <p class="eyebrow">Mediterrâneo School Inventory</p>
+            </div>
+          </div>
+          <div class="inventory-header-actions">
+            <a class="ghost-btn" href="index.html">Início</a>
+            <button class="ghost-btn" id="logoutBtn">Sair</button>
+          </div>
+        </header>
+
+        <div class="stats-grid">
+          <article class="stat-card">
+            <span class="stat-title">Produtos</span>
+            <strong id="productsCount">0</strong>
+          </article>
+          <article class="stat-card">
+            <span class="stat-title">Itens em estoque</span>
+            <strong id="totalQuantity">0</strong>
+          </article>
+          <article class="stat-card">
+            <span class="stat-title">Grupos</span>
+            <strong id="groupCount">0</strong>
+          </article>
+        </div>
+
+        <div class="inventory-actions">
+          <div class="search-panel">
+            <label class="search-box">
+              <input type="search" id="searchInput" placeholder="Buscar por produto, categoria, grupo ou código" />
+            </label>
+            <button class="search-btn" id="searchBtn" type="button" aria-label="Buscar">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="5.5"></circle>
+                <path d="M15.5 15.5 20 20"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="inventory-actions-group">
+            <button class="ghost-btn" id="manageGroupsBtn" type="button">Grupos <span class="count-badge">0</span></button>
+            <button class="ghost-btn" id="manageCategoriesBtn" type="button">Categorias <span class="count-badge">0</span></button>
+            <button class="primary-btn" id="newProductBtn" type="button">Novo produto</button>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Produto</th>
+                <th>Categoria</th>
+                <th>Grupo</th>
+                <th>Quantidade</th>
+                <th>Data</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="productTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="modal hidden" id="productModal">
+        <div class="modal-card">
+          <div class="modal-header">
+            <div>
+              <span class="eyebrow">Produto</span>
+              <h3 id="modalTitle">Cadastrar novo produto</h3>
+            </div>
+            <button class="icon-btn" id="closeModalBtn">✕</button>
+          </div>
+
+          <form id="productForm">
+            <input type="hidden" id="productId" />
+            <label>
+              Nome do produto
+              <input type="text" id="productName" placeholder="Ex: Caneta azul" required />
+            </label>
+            <label>
+              Categoria
+              <input type="text" id="productCategory" placeholder="Ex: Canetas" list="categoryOptions" required />
+              <datalist id="categoryOptions"></datalist>
+            </label>
+            <label>
+              Grupo
+              <input type="text" id="productGroup" placeholder="Ex: Materiais escolares" list="groupOptions" required />
+              <datalist id="groupOptions"></datalist>
+            </label>
+            <label>
+              Quantidade
+              <input type="number" id="productQuantity" min="0" value="1" required />
+            </label>
+            <label>
+              Data de entrada
+              <input type="date" id="productDate" required />
+            </label>
+            <label>
+              Código / Referência
+              <input type="text" id="productCode" placeholder="Ex: MED-001" />
+            </label>
+            <div class="form-actions">
+              <button type="button" class="ghost-btn" id="cancelProductBtn">Cancelar</button>
+              <button type="submit" class="primary-btn">Salvar produto</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </main>
+
+    <div class="modal hidden" id="categoryModal">
+      <div class="modal-card small-modal">
+        <div class="modal-header">
+          <div>
+            <span class="eyebrow">Categorias</span>
+            <h3 id="categoryModalTitle">Gerenciar categorias</h3>
+          </div>
+          <button class="icon-btn" id="closeCategoryModalBtn">✕</button>
+        </div>
+
+        <div class="modal-switcher">
+          <button class="switch-btn active" id="showCategoryPanelBtn" type="button">Categorias</button>
+          <button class="switch-btn" id="showGroupPanelBtn" type="button">Grupos</button>
+        </div>
+
+        <form id="categoryForm" class="panel-form active">
+          <input type="hidden" id="categoryId" />
+          <label>
+            Nome da categoria
+            <input type="text" id="categoryName" placeholder="Ex: Canetas" required />
+          </label>
+          <ul class="category-list" id="categoryList"></ul>
+          <div class="form-actions">
+            <button type="button" class="ghost-btn" id="cancelCategoryBtn">Cancelar</button>
+            <button type="submit" class="primary-btn">Salvar</button>
+          </div>
+        </form>
+
+        <form id="groupForm" class="panel-form">
+          <input type="hidden" id="groupId" />
+          <label>
+            Nome do grupo
+            <input type="text" id="groupName" placeholder="Ex: Materiais escolares" required />
+          </label>
+          <ul class="category-list" id="groupList"></ul>
+          <div class="form-actions">
+            <button type="button" class="ghost-btn" id="cancelGroupBtn">Cancelar</button>
+            <button type="submit" class="primary-btn">Salvar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="script.js"></script>
+  </body>
+</html>

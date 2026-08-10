@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cadastro | Mediterrâneo School Inventory</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body data-page="register">
+    <main class="auth-page">
+      <section class="auth-panel">
+        <div class="auth-brand">
+          <img src="img/png.mediterraneo.png" alt="Logo Mediterrâneo" />
+          <div>
+            <span>Mediterrâneo</span>
+            <strong>School Inventory</strong>
+          </div>
+        </div>
+
+        <h1>Criar conta</h1>
+        <p>Cadastre-se para começar a usar o sistema.</p>
+
+        <form id="registerForm" class="auth-form">
+          <label class="field">
+            <span class="field-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M7 8a3 3 0 1 1 6 0 3 3 0 0 1-6 0Zm-4 10a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4"/></svg>
+            </span>
+            <input type="text" id="registerName" placeholder="Nome completo" required />
+          </label>
+
+          <label class="field">
+            <span class="field-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M7 8a3 3 0 1 1 6 0 3 3 0 0 1-6 0Zm-4 10a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4"/></svg>
+            </span>
+            <input type="text" id="registerUsername" placeholder="Usuário (ex: jhon.cmed)" maxlength="20" required />
+          </label>
+          <p class="field-hint">Use até 10 caracteres antes do ponto e termine com .cmed.</p>
+
+          <label class="field">
+            <span class="field-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm0 0 8 6 8-6"/></svg>
+            </span>
+            <input type="email" id="registerEmail" placeholder="E-mail" required />
+          </label>
+
+          <label class="field password-field">
+            <span class="field-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M8 10V8a4 4 0 1 1 8 0v2m-7 0h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z"/></svg>
+            </span>
+            <input type="password" id="registerPassword" placeholder="Senha" required />
+            <button type="button" class="icon-toggle" id="toggleRegisterPassword" aria-label="Mostrar senha">
+              <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg>
+            </button>
+          </label>
+
+          <label class="field password-field">
+            <span class="field-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M8 10V8a4 4 0 1 1 8 0v2m-7 0h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z"/></svg>
+            </span>
+            <input type="password" id="registerPasswordConfirm" placeholder="Confirmar senha" required />
+            <button type="button" class="icon-toggle" id="toggleRegisterPasswordConfirm" aria-label="Mostrar confirmação de senha">
+              <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg>
+            </button>
+          </label>
+
+          <div class="password-check" id="passwordCheck"></div>
+          <div class="form-message" id="formMessage"></div>
+
+          <button type="submit" class="secondary-btn block">Criar conta</button>
+        </form>
+
+        <div class="auth-links">
+          <a href="login.html">Já tenho conta</a>
+        </div>
+      </section>
+    </main>
+
+    <script src="script.js"></script>
+  </body>
+</html>

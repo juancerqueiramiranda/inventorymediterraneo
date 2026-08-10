@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mediterrâneo School Inventory</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="auth-page">
+      <div class="auth-card auth-grid">
+        <div class="auth-form-panel">
+          <div class="card-header">
+            <p class="eyebrow">Acesso</p>
+            <h2>Entrar no Mediterrâneo</h2>
+            <p class="subtitle">Use seu nome de usuário ou crie uma conta para acessar o inventário.</p>
+          </div>
+
+          <div class="panel" id="loginPanel">
+            <form id="loginForm">
+              <label class="field-row">
+                <span class="field-label">Usuário</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M4 20c0-3.3 2.7-6 6-6h4c3.3 0 6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="text" id="loginUsername" placeholder="nome.cmed" required />
+                </div>
+              </label>
+              <label class="field-row">
+                <span class="field-label">Senha</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="6" y="11" width="12" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="password" id="loginPassword" placeholder="Digite sua senha" required />
+                  <button type="button" class="icon-toggle" id="toggleLoginPassword" aria-label="Mostrar senha">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </button>
+                </div>
+              </label>
+              <div class="form-footer">
+                <a class="text-link" href="forgot-password.html">Esqueci senha</a>
+                <button type="submit" class="primary-btn block">Entrar</button>
+              </div>
+              <div class="auth-links">
+                <span>Não tem conta?</span>
+                <a class="text-link" href="#" id="showRegisterLink">Criar conta</a>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel hidden" id="registerPanel">
+            <form id="registerForm">
+              <label class="field-row">
+                <span class="field-label">Nome completo</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M6 20c0-3.3 2.7-6 6-6s6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="text" id="registerName" placeholder="Seu nome completo" required />
+                </div>
+              </label>
+              <label class="field-row">
+                <span class="field-label">E-mail</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 7h16v10H4z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M4 7l8 5 8-5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="email" id="registerEmail" placeholder="seu@email.com" required />
+                </div>
+              </label>
+              <label class="field-row">
+                <span class="field-label">Usuário</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M4 20c0-3.3 2.7-6 6-6h4c3.3 0 6 2.7 6 6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="text" id="registerUsername" placeholder="nome.cmed" required />
+                </div>
+              </label>
+              <label class="field-row">
+                <span class="field-label">Senha</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="7" y="11" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M9 11V8a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="password" id="registerPassword" placeholder="Crie uma senha" required />
+                  <button type="button" class="icon-toggle" id="toggleRegisterPassword" aria-label="Mostrar senha">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </button>
+                </div>
+              </label>
+              <label class="field-row">
+                <span class="field-label">Confirmação de senha</span>
+                <div class="field-input">
+                  <span class="field-icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="7" y="11" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M9 11V8a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </span>
+                  <input type="password" id="registerPasswordConfirm" placeholder="Repita a senha" required />
+                  <button type="button" class="icon-toggle" id="toggleRegisterPasswordConfirm" aria-label="Mostrar senha">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    </svg>
+                  </button>
+                </div>
+              </label>
+              <span id="passwordCheck" class="password-check"></span>
+              <button type="submit" class="secondary-btn block">Criar conta</button>
+              <div class="auth-links">
+                <span>Já tem conta?</span>
+                <a class="text-link" href="#" id="showLoginLink">Entrar</a>
+              </div>
+            </form>
+          </div>
+
+          <div id="formMessage" class="form-message"></div>
+        </div>
+
+        <div class="auth-site-name">Mediterrâneo School Inventory</div>
+
+        <div class="auth-logo-panel">
+          <img src="img/png.mediterraneo.png" alt="Logo Mediterrâneo School" />
+          <strong>Mediterrâneo School</strong>
+          <p>Visual limpo, fácil acesso e controle rápido do inventário.</p>
+        </div>
+      </div>
+    </div>
+
+    <script src="script.js"></script>
+  </body>
+</html>
