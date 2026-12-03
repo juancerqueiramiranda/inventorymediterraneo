@@ -1,0 +1,55 @@
+# Segurança do Inventário Mediterrâneo
+
+## Como a proteção funciona
+
+O site é público (qualquer pessoa pode ver o código no GitHub), então **nada de segurança depende do JavaScript da página**. Quem decide o que cada pessoa pode ler ou gravar são as **regras do Firestore** (`firestore.rules`), que rodam nos servidores do Google. Mesmo que alguém altere a página no próprio navegador, o servidor recusa o que a regra não permite.
+
+## O que está protegido
+
+### Contas e senhas
+- Senhas guardadas e verificadas pelo Firebase Authentication (nunca passam pelo nosso código nem ficam no navegador).
+- **E-mail confirmado é obrigatório**: sem clicar no link, a conta não lê nem grava nada.
+- Contas novas nascem como **Aguardando liberação** e só um administrador escolhe o nível.
+- Recuperação de senha mostra a mesma mensagem com ou sem conta cadastrada (não revela quem usa o sistema).
+- Senha com pelo menos 8 caracteres, com letras e números (reforce em Authentication → Política de senha).
+- Troca de senha exige a senha atual.
+- O Firebase bloqueia sozinho muitas tentativas de login seguidas.
+- **Saída automática após 30 minutos sem uso** (computadores compartilhados). "Manter conectado" vem desmarcado: sem ele, a sessão termina ao fechar o navegador.
+
+### Níveis de acesso (verificados no servidor)
+- Cada operação confere o nível da pessoa no banco: Consulta (1), Operador (2), Gestor (3), Administrador (4).
+- Ninguém consegue se promover: a pessoa só pode mudar o próprio nome.
+- Conta desativada perde o acesso na hora, mesmo com a página aberta.
+- Contas não são apagadas, só desativadas (o histórico continua apontando para quem fez).
+
+### Integridade dos dados
+- Todo campo é validado no servidor: tipo, tamanho máximo e só os campos esperados.
+- Quantidades são números inteiros, nunca negativos.
+- **Nenhuma quantidade muda sem histórico**: a regra exige que cada mudança de estoque venha junto com um registro novo de movimentação, e confere que antes/depois batem com a conta.
+- Saída maior que o estoque é recusada.
+- Movimentações e auditoria **não podem ser editadas nem apagadas** por ninguém, nem pelo administrador.
+- Data e hora vêm do servidor, não do computador da pessoa.
+- Qualquer coleção que não esteja nas regras fica bloqueada.
+
+### Página
+- Todo texto digitado é exibido como texto puro (sem `innerHTML`), o que impede injeção de código (XSS). Testado com `<img src=x onerror=alert(1)>` como nome de produto.
+- **Content Security Policy**: a página só executa scripts dela mesma e do Firebase; bloqueia plugins, scripts embutidos e envio de formulários para fora.
+- Não abre dentro de outros sites (proteção contra clickjacking).
+- Exportação CSV neutraliza fórmulas (`=`, `+`, `-`, `@`) para não executar nada ao abrir no Excel.
+- O aplicativo instalado guarda só os arquivos do site, nunca os dados do estoque.
+
+## Limites conhecidos
+
+- **GitHub Pages não permite cabeçalhos HTTP próprios.** A CSP vai por `<meta>`, que cobre quase tudo, mas `frame-ancestors` só funciona por cabeçalho; por isso a proteção contra abrir em outro site é feita por script. Se um dia hospedar no Firebase Hosting, dá para adicionar os cabeçalhos completos.
+- **A chave `apiKey` é pública**, como em todo app Firebase. Restrinja-a ao domínio do site (README, passo 5).
+- **O e-mail do administrador aparece no código público** (`js/config.js` e `firestore.rules`). Isso não dá acesso a ninguém: para entrar como ele, é preciso confirmar o e-mail na caixa de entrada dele. Se preferir não expor, use um e-mail só para o sistema.
+- **App Check** (prova de que o acesso vem do site oficial) não está ligado. É opcional e pode ser ativado depois no console do Firebase.
+
+## Checklist depois de configurar
+
+- [ ] Regras de `firestore.rules` publicadas no Firestore
+- [ ] Domínio `juancerqueiramiranda.github.io` em Authentication → Domínios autorizados
+- [ ] Política de senha configurada
+- [ ] Proteção contra enumeração de e-mails ativada
+- [ ] Chave da API restrita ao site
+- [ ] Testado: conta nova fica aguardando e não vê nada antes da liberação

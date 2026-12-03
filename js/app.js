@@ -1,0 +1,1130 @@
+import { firebaseConfig, ADMIN_EMAILS, IDLE_MINUTES, ORG_NAME } from './config.js';
+import {
+  h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
+  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl
+} from './ui.js';
+
+// Impede que o sistema seja aberto dentro de outro site (clickjacking).
+if (window.top !== window.self) {
+  try { window.top.location = window.self.location.href; } catch { document.documentElement.hidden = true; }
+}
+
+const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
+
+export const ROLES = {
+  admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver a auditoria.' },
+  gestor: { label: 'Gestor', level: 3, desc: 'Produtos, categorias e grupos, ajustes de contagem e exclusões.' },
+  operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos e registra entradas e saídas.' },
+  leitor: { label: 'Consulta', level: 1, desc: 'Só visualiza o estoque e o histórico.' },
+  pendente: { label: 'Aguardando liberação', level: 0, desc: 'Conta nova. Não vê nada até ser liberada.' }
+};
+
+const MOVE_LABEL = { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste', inicial: 'Estoque inicial' };
+const UNITS = ['un', 'cx', 'pct', 'resma', 'rolo', 'par', 'kg', 'L', 'm'];
+
+const state = {
+  fb: null,
+  user: null,
+  profile: null,
+  level: 0,
+  section: 'painel',
+  products: [],
+  categories: [],
+  groups: [],
+  movements: [],
+  users: [],
+  audit: [],
+  listeners: [],
+  profileUnsub: null,
+  verifyTimer: null
+};
+
+// =====================================================================
+//  Inicialização
+// =====================================================================
+const isConfigured = firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('COLE_AQUI');
+
+initModal();
+bindStaticUi();
+registerServiceWorker();
+
+if (!isConfigured) {
+  showView('setup');
+} else {
+  boot().catch((error) => {
+    console.error(error);
+    showView('setup');
+    clear($('#view-setup .gate-card'),
+      h('h1', {}, 'Não foi possível abrir o sistema'),
+      h('p', {}, 'Verifique a conexão com a internet e recarregue a página. Se continuar, confira as chaves em js/config.js.'),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => location.reload() }, 'Recarregar'));
+  });
+}
+
+async function boot() {
+  const [appMod, authMod, fsMod] = await Promise.all([
+    import(`${SDK}firebase-app.js`),
+    import(`${SDK}firebase-auth.js`),
+    import(`${SDK}firebase-firestore.js`)
+  ]);
+  const app = appMod.initializeApp(firebaseConfig);
+  // initializeAuth sem login por popup: não carrega scripts extras do Google (CSP mais fechada)
+  const auth = authMod.initializeAuth(app, {
+    persistence: [authMod.browserLocalPersistence, authMod.browserSessionPersistence]
+  });
+  auth.languageCode = 'pt-BR';
+  const db = fsMod.getFirestore(app);
+  state.fb = { auth, db, A: authMod, F: fsMod };
+  authMod.onAuthStateChanged(auth, (user) => handleAuth(user).catch(reportError));
+}
+
+function showView(name) {
+  for (const view of $$('.view')) view.classList.toggle('hidden', view.id !== `view-${name}`);
+  document.body.dataset.view = name;
+}
+
+function reportError(error) {
+  console.error(error);
+  toast(friendlyError(error), 'error');
+}
+
+// =====================================================================
+//  Autenticação
+// =====================================================================
+const isAdminEmail = (email) => ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
+
+async function handleAuth(user) {
+  stopListeners();
+  stopVerifyPolling();
+  state.user = user;
+  state.profile = null;
+  state.level = 0;
+
+  if (!user) {
+    showAuthPanel('login');
+    showView('auth');
+    return;
+  }
+
+  if (!user.emailVerified) {
+    $('#verify-email').textContent = user.email;
+    showView('verify');
+    startVerifyPolling();
+    return;
+  }
+
+  showView('boot');
+  await ensureProfile(user);
+  const { F, db } = state.fb;
+  state.profileUnsub = F.onSnapshot(F.doc(db, 'users', user.uid), (snap) => {
+    applyProfile(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+  }, reportError);
+  startIdleTimer();
+}
+
+async function ensureProfile(user) {
+  const { F, db } = state.fb;
+  const ref = F.doc(db, 'users', user.uid);
+  const snap = await F.getDoc(ref);
+  if (snap.exists()) return;
+  const name = (user.displayName || user.email.split('@')[0]).slice(0, 80);
+  await F.setDoc(ref, {
+    name,
+    email: user.email,
+    role: isAdminEmail(user.email) ? 'admin' : 'pendente',
+    active: true,
+    createdAt: F.serverTimestamp(),
+    updatedAt: F.serverTimestamp()
+  });
+}
+
+function applyProfile(profile) {
+  const previousLevel = state.level;
+  state.profile = profile;
+  const roleLevel = profile && profile.active ? (ROLES[profile.role]?.level ?? 0) : 0;
+  state.level = isAdminEmail(state.user?.email) ? 4 : roleLevel;
+
+  if (state.level === 0) {
+    stopDataListeners();
+    const inactive = profile && profile.active === false;
+    $('#pending-title').textContent = inactive ? 'Acesso desativado' : 'Cadastro recebido';
+    $('#pending-text').textContent = inactive
+      ? 'Sua conta foi desativada por um administrador. Fale com a coordenação se achar que isso é um engano.'
+      : 'Seu e-mail foi confirmado. Agora um administrador precisa liberar o seu acesso. Esta tela atualiza sozinha quando isso acontecer.';
+    showView('pending');
+    return;
+  }
+
+  if (previousLevel !== state.level || !state.listeners.length) {
+    stopDataListeners();
+    startDataListeners();
+  }
+  renderShell();
+  showView('app');
+  showSection(canSee(state.section) ? state.section : 'painel');
+}
+
+function startVerifyPolling() {
+  const check = async (manual = false) => {
+    const user = state.fb.auth.currentUser;
+    if (!user) return;
+    try {
+      await user.reload();
+      if (user.emailVerified) {
+        stopVerifyPolling();
+        await user.getIdToken(true); // atualiza o token com email_verified = true
+        await handleAuth(user);
+      } else if (manual) {
+        $('#verify-status').textContent = 'Ainda não recebemos a confirmação. Clique no link do e-mail e tente de novo.';
+      }
+    } catch (error) {
+      if (manual) reportError(error);
+    }
+  };
+  state.verifyCheck = check;
+  state.verifyTimer = setInterval(() => check(false), 4000);
+}
+
+function stopVerifyPolling() {
+  if (state.verifyTimer) clearInterval(state.verifyTimer);
+  state.verifyTimer = null;
+}
+
+function actionSettings() {
+  return { url: location.origin + location.pathname, handleCodeInApp: false };
+}
+
+function passwordProblem(password) {
+  if (password.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (!/[a-zA-Z]/.test(password) || !/\d/.test(password)) return 'Use letras e números na senha.';
+  return '';
+}
+
+async function onLogin(event) {
+  event.preventDefault();
+  const errorEl = $('#login-error');
+  errorEl.textContent = '';
+  const email = $('#login-email').value.trim();
+  const password = $('#login-password').value;
+  if (!email || !password) { errorEl.textContent = 'Preencha e-mail e senha.'; return; }
+  const button = event.submitter;
+  await busy(button, async () => {
+    const { A, auth } = state.fb;
+    try {
+      await A.setPersistence(auth, $('#login-remember').checked ? A.browserLocalPersistence : A.browserSessionPersistence);
+      await A.signInWithEmailAndPassword(auth, email, password);
+      $('#login-password').value = '';
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
+async function onRegister(event) {
+  event.preventDefault();
+  const errorEl = $('#register-error');
+  errorEl.textContent = '';
+  const name = $('#reg-name').value.trim();
+  const email = $('#reg-email').value.trim();
+  const password = $('#reg-password').value;
+  const password2 = $('#reg-password2').value;
+  if (!name || !email || !password) { errorEl.textContent = 'Preencha todos os campos.'; return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errorEl.textContent = 'Digite um e-mail válido.'; return; }
+  const problem = passwordProblem(password);
+  if (problem) { errorEl.textContent = problem; return; }
+  if (password !== password2) { errorEl.textContent = 'As duas senhas estão diferentes.'; return; }
+
+  await busy(event.submitter, async () => {
+    const { A, auth } = state.fb;
+    try {
+      await A.setPersistence(auth, A.browserSessionPersistence);
+      const cred = await A.createUserWithEmailAndPassword(auth, email, password);
+      await A.updateProfile(cred.user, { displayName: name.slice(0, 80) });
+      await A.sendEmailVerification(cred.user, actionSettings());
+      $('#form-register').reset();
+      $('#verify-email').textContent = email;
+      showView('verify');
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
+async function onForgot(event) {
+  event.preventDefault();
+  $('#forgot-error').textContent = '';
+  $('#forgot-ok').textContent = '';
+  const email = $('#forgot-email').value.trim();
+  if (!email) { $('#forgot-error').textContent = 'Digite seu e-mail.'; return; }
+  await busy(event.submitter, async () => {
+    try {
+      await state.fb.A.sendPasswordResetEmail(state.fb.auth, email, actionSettings());
+    } catch (error) {
+      if (!['auth/user-not-found', 'auth/invalid-email'].includes(error.code)) {
+        $('#forgot-error').textContent = friendlyError(error);
+        return;
+      }
+    }
+    // Mesma mensagem com ou sem conta: não revela quem está cadastrado.
+    $('#forgot-ok').textContent = 'Se existir uma conta com esse e-mail, o link chega em alguns minutos.';
+  });
+}
+
+let resendLockedUntil = 0;
+async function onResendVerification(event) {
+  const button = event.currentTarget;
+  if (Date.now() < resendLockedUntil) return;
+  await busy(button, async () => {
+    try {
+      await state.fb.A.sendEmailVerification(state.fb.auth.currentUser, actionSettings());
+      toast('E-mail reenviado.', 'success');
+      resendLockedUntil = Date.now() + 60000;
+      let left = 60;
+      button.disabled = true;
+      const tick = setInterval(() => {
+        left -= 1;
+        button.textContent = `Reenviar em ${left}s`;
+        if (left <= 0) {
+          clearInterval(tick);
+          button.disabled = false;
+          button.textContent = 'Reenviar e-mail';
+        }
+      }, 1000);
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
+async function signOutNow(message) {
+  stopListeners();
+  closeModal();
+  if (state.fb) await state.fb.A.signOut(state.fb.auth);
+  if (message) toast(message);
+}
+
+function friendlyError(error) {
+  const map = {
+    'auth/invalid-credential': 'E-mail ou senha incorretos.',
+    'auth/wrong-password': 'E-mail ou senha incorretos.',
+    'auth/user-not-found': 'E-mail ou senha incorretos.',
+    'auth/invalid-email': 'Digite um e-mail válido.',
+    'auth/email-already-in-use': 'Já existe uma conta com esse e-mail. Tente entrar ou redefinir a senha.',
+    'auth/weak-password': 'Senha fraca. Use pelo menos 8 caracteres, com letras e números.',
+    'auth/password-does-not-meet-requirements': 'A senha não atende às exigências. Use pelo menos 8 caracteres, com letras e números.',
+    'auth/too-many-requests': 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.',
+    'auth/network-request-failed': 'Sem conexão com a internet.',
+    'auth/user-disabled': 'Esta conta foi bloqueada.',
+    'auth/requires-recent-login': 'Por segurança, saia e entre de novo antes de fazer isso.',
+    'auth/unauthorized-continue-uri': 'O endereço do site não está autorizado no Firebase (veja o README).',
+    'permission-denied': 'Você não tem permissão para fazer isso.',
+    'unavailable': 'Sem conexão com o servidor. Tente de novo em instantes.'
+  };
+  if (error && map[error.code]) return map[error.code];
+  if (error && error.userMessage) return error.userMessage;
+  return 'Algo deu errado. Tente de novo.';
+}
+
+// =====================================================================
+//  Saída automática por inatividade
+// =====================================================================
+let idleTimer = null;
+function startIdleTimer() {
+  const reset = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (state.user) signOutNow(`Você saiu automaticamente depois de ${IDLE_MINUTES} minutos sem uso.`);
+    }, IDLE_MINUTES * 60 * 1000);
+  };
+  if (!startIdleTimer.bound) {
+    for (const evt of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(evt, reset, { passive: true });
+    startIdleTimer.bound = true;
+  }
+  reset();
+}
+
+// =====================================================================
+//  Dados em tempo real
+// =====================================================================
+function startDataListeners() {
+  const { F, db } = state.fb;
+  const listen = (q, target, after) => {
+    state.listeners.push(F.onSnapshot(q, (snap) => {
+      state[target] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      after();
+    }, reportError));
+  };
+  listen(F.query(F.collection(db, 'products'), F.orderBy('name')), 'products', renderAll);
+  listen(F.query(F.collection(db, 'categories'), F.orderBy('name')), 'categories', renderAll);
+  listen(F.query(F.collection(db, 'groups'), F.orderBy('name')), 'groups', renderAll);
+  listen(F.query(F.collection(db, 'movements'), F.orderBy('at', 'desc'), F.limit(300)), 'movements', renderAll);
+  if (state.level >= 4) {
+    listen(F.query(F.collection(db, 'users'), F.orderBy('createdAt', 'desc')), 'users', () => { renderUsers(); renderPendingBadge(); });
+    listen(F.query(F.collection(db, 'audit'), F.orderBy('at', 'desc'), F.limit(300)), 'audit', renderAudit);
+  }
+}
+
+function stopDataListeners() {
+  for (const unsub of state.listeners) unsub();
+  state.listeners = [];
+  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [] });
+}
+
+function stopListeners() {
+  stopDataListeners();
+  if (state.profileUnsub) state.profileUnsub();
+  state.profileUnsub = null;
+  clearTimeout(idleTimer);
+}
+
+const nameOf = (list, id) => list.find((item) => item.id === id)?.name || '';
+const catName = (id) => nameOf(state.categories, id);
+const groupName = (id) => nameOf(state.groups, id);
+const myName = () => (state.profile?.name || state.user?.displayName || state.user?.email || 'Usuário').slice(0, 80);
+
+function stockStatus(p) {
+  const qty = Number(p.quantity) || 0;
+  const min = Number(p.minQuantity) || 0;
+  if (qty === 0) return 'out';
+  if (min > 0 && qty <= min) return 'low';
+  return 'ok';
+}
+
+// =====================================================================
+//  Estrutura da tela e navegação
+// =====================================================================
+function canSee(section) {
+  const btn = $(`.nav-item[data-section="${section}"]`);
+  return btn && state.level >= Number(btn.dataset.min);
+}
+
+function renderShell() {
+  for (const el of $$('[data-min]')) el.classList.toggle('hidden', state.level < Number(el.dataset.min));
+  $('#who-name').textContent = myName();
+  const roleKey = isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
+  $('#who-role').textContent = ROLES[roleKey]?.label || '';
+  $('#profile-role').textContent = ROLES[roleKey]?.label || '';
+  $('#profile-name').value = state.profile?.name || '';
+  $('#profile-email').value = state.user?.email || '';
+  $('#pw-username').value = state.user?.email || '';
+  const first = myName().split(' ')[0];
+  $('#greeting').textContent = `Olá, ${first}`;
+  $('#today').textContent = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  renderLegend();
+}
+
+function showSection(section) {
+  if (!canSee(section)) section = 'painel';
+  state.section = section;
+  for (const sec of $$('.section')) sec.classList.toggle('hidden', sec.id !== `sec-${section}`);
+  for (const btn of $$('.nav-item')) {
+    const active = btn.dataset.section === section;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+  }
+  $('#sidebar').classList.remove('open');
+  $('#menu-toggle').setAttribute('aria-expanded', 'false');
+  if (location.hash !== `#${section}`) history.replaceState(null, '', `#${section}`);
+}
+
+function renderAll() {
+  renderFilters();
+  renderDashboard();
+  renderProducts();
+  renderMovements();
+  renderTaxonomy();
+}
+
+// =====================================================================
+//  Painel
+// =====================================================================
+function renderDashboard() {
+  const totalItems = state.products.reduce((sum, p) => sum + (Number(p.quantity) || 0), 0);
+  const low = state.products.filter((p) => stockStatus(p) !== 'ok');
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const today = state.movements.filter((m) => (toDate(m.at) || new Date()) >= startOfDay);
+
+  const stat = (label, value, tone, section) => h('button', {
+    type: 'button', class: `stat ${tone || ''}`, onclick: () => {
+      if (section === 'low') { $('#filter-low').checked = true; renderProducts(); showSection('produtos'); }
+      else showSection(section);
+    }
+  }, h('span', { class: 'stat-value' }, fmtNum(value)), h('span', { class: 'stat-label' }, label));
+
+  clear($('#stats'),
+    stat('produtos cadastrados', state.products.length, '', 'produtos'),
+    stat('itens em estoque', totalItems, '', 'produtos'),
+    stat(low.length === 1 ? 'produto no mínimo ou zerado' : 'produtos no mínimo ou zerados', low.length, low.length ? 'warn' : '', 'low'),
+    stat(today.length === 1 ? 'movimentação hoje' : 'movimentações hoje', today.length, '', 'movimentos'));
+
+  const lowSorted = [...low].sort((a, b) => ratio(a) - ratio(b)).slice(0, 8);
+  clear($('#low-list'), lowSorted.length
+    ? lowSorted.map((p) => h('li', {},
+        h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, [catName(p.categoryId), p.location].filter(Boolean).join(' · ') || 'Sem categoria')),
+        tide(p)))
+    : h('li', { class: 'empty' }, state.products.length ? 'Tudo acima do estoque mínimo.' : 'Nenhum produto cadastrado ainda.'));
+
+  const recent = state.movements.slice(0, 8);
+  clear($('#recent-list'), recent.length
+    ? recent.map((m) => h('li', {},
+        h('div', { class: 'list-main' }, h('strong', {}, m.productName), h('span', { class: 'muted small' }, `${m.byName} · ${fmtDateTime(m.at)}`)),
+        moveBadge(m)))
+    : h('li', { class: 'empty' }, 'As entradas e saídas aparecem aqui.'));
+}
+
+function ratio(p) {
+  const min = Number(p.minQuantity) || 0;
+  return min ? (Number(p.quantity) || 0) / min : (Number(p.quantity) || 0);
+}
+
+// Régua de maré: barra de nível do estoque comparada ao mínimo
+function tide(p) {
+  const qty = Number(p.quantity) || 0;
+  const min = Number(p.minQuantity) || 0;
+  const scale = Math.max(min * 3, qty, 1);
+  const status = stockStatus(p);
+  const label = status === 'out' ? 'Zerado' : status === 'low' ? `No mínimo (${fmtNum(min)})` : min ? `Mínimo ${fmtNum(min)}` : 'Sem mínimo definido';
+  return h('div', { class: `tide-gauge ${status}`, title: label },
+    h('span', { class: 'tide-qty' }, fmtNum(qty), h('span', { class: 'tide-unit' }, ` ${p.unit || 'un'}`)),
+    h('span', { class: 'tide-track', 'aria-hidden': 'true' },
+      h('span', { class: 'tide-fill', style: { width: `${Math.min(100, (qty / scale) * 100)}%` } }),
+      min ? h('span', { class: 'tide-min', style: { left: `${Math.min(100, (min / scale) * 100)}%` } }) : null),
+    h('span', { class: 'sr-only' }, label));
+}
+
+function moveBadge(m) {
+  const sign = m.type === 'saida' ? '−' : m.type === 'ajuste' ? '=' : '+';
+  return h('span', { class: `move-badge ${m.type}` }, `${sign}${fmtNum(m.quantity)}`);
+}
+
+// =====================================================================
+//  Produtos
+// =====================================================================
+function renderFilters() {
+  const fill = (select, list, allLabel) => {
+    const current = select.value;
+    clear(select, h('option', { value: '' }, allLabel), list.map((c) => h('option', { value: c.id }, c.name)));
+    select.value = list.some((c) => c.id === current) ? current : '';
+  };
+  fill($('#filter-category'), state.categories, 'Todas as categorias');
+  fill($('#filter-group'), state.groups, 'Todos os grupos');
+}
+
+function filteredProducts() {
+  const term = normalize($('#product-search').value);
+  const cat = $('#filter-category').value;
+  const grp = $('#filter-group').value;
+  const lowOnly = $('#filter-low').checked;
+  return state.products.filter((p) => {
+    if (cat && p.categoryId !== cat) return false;
+    if (grp && p.groupId !== grp) return false;
+    if (lowOnly && stockStatus(p) === 'ok') return false;
+    if (!term) return true;
+    return normalize(`${p.name} ${p.code} ${p.location} ${catName(p.categoryId)} ${groupName(p.groupId)}`).includes(term);
+  });
+}
+
+function renderProducts() {
+  const list = filteredProducts();
+  $('#product-count').textContent = list.length === state.products.length
+    ? `${fmtNum(list.length)} ${list.length === 1 ? 'produto' : 'produtos'}`
+    : `${fmtNum(list.length)} de ${fmtNum(state.products.length)} produtos`;
+
+  if (!list.length) {
+    const msg = state.products.length
+      ? 'Nenhum produto com esses filtros.'
+      : state.level >= 2 ? 'Nenhum produto ainda. Clique em "Novo produto" para cadastrar o primeiro.' : 'Nenhum produto cadastrado ainda.';
+    clear($('#product-rows'), h('tr', {}, h('td', { colspan: 6, class: 'empty' }, msg)));
+    return;
+  }
+
+  clear($('#product-rows'), list.map((p) => {
+    const actions = [];
+    if (state.level >= 2) {
+      actions.push(
+        h('button', { type: 'button', class: 'btn btn-sm btn-in', onclick: () => openMovement(p, 'entrada') }, 'Entrada'),
+        h('button', { type: 'button', class: 'btn btn-sm btn-out', onclick: () => openMovement(p, 'saida'), disabled: !p.quantity }, 'Saída'));
+      if (state.level >= 3) {
+        const menu = h('details', { class: 'more' },
+          h('summary', { class: 'btn btn-sm btn-ghost', 'aria-label': `Mais ações para ${p.name}` }, 'Mais'),
+          h('div', { class: 'more-menu', role: 'menu' },
+            h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openProductForm(p); } }, 'Editar'),
+            h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openMovement(p, 'ajuste'); } }, 'Contagem de estoque'),
+            h('button', { type: 'button', role: 'menuitem', class: 'danger', onclick: () => { menu.open = false; deleteProduct(p); } }, 'Excluir')));
+        actions.push(menu);
+      } else {
+        actions.push(h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => openProductForm(p) }, 'Editar'));
+      }
+    }
+    const meta = [catName(p.categoryId), groupName(p.groupId), p.location].filter(Boolean).join(' · ');
+    return h('tr', { class: `row-${stockStatus(p)}` },
+      h('td', {}, h('strong', { class: 'cell-title' }, p.name), p.code ? h('span', { class: 'cell-sub' }, p.code) : null,
+        meta ? h('span', { class: 'cell-sub show-sm' }, meta) : null),
+      h('td', { class: 'hide-sm' }, catName(p.categoryId) || h('span', { class: 'muted' }, '—')),
+      h('td', { class: 'hide-sm' }, groupName(p.groupId) || h('span', { class: 'muted' }, '—')),
+      h('td', { class: 'hide-sm' }, p.location || h('span', { class: 'muted' }, '—')),
+      h('td', { class: 'col-qty' }, tide(p)),
+      h('td', { class: 'col-actions' }, h('div', { class: 'row-actions' }, actions)));
+  }));
+}
+
+function openProductForm(product = null) {
+  if (state.level < 2) return;
+  const editing = Boolean(product);
+  const p = product || {};
+  const inputs = {
+    name: h('input', { type: 'text', required: true, maxlength: 120, value: p.name || '' }),
+    code: h('input', { type: 'text', maxlength: 40, value: p.code || '', placeholder: 'Ex.: MED-001' }),
+    category: selectEl({}, [{ value: '', label: 'Sem categoria' }, ...state.categories.map((c) => ({ value: c.id, label: c.name }))], p.categoryId),
+    group: selectEl({}, [{ value: '', label: 'Sem grupo' }, ...state.groups.map((g) => ({ value: g.id, label: g.name }))], p.groupId),
+    unit: selectEl({}, UNITS.map((u) => ({ value: u, label: u })), p.unit || 'un'),
+    quantity: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: editing ? p.quantity : 0, disabled: editing, inputmode: 'numeric' }),
+    min: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: p.minQuantity ?? 0, inputmode: 'numeric' }),
+    location: h('input', { type: 'text', maxlength: 80, value: p.location || '', placeholder: 'Ex.: Almoxarifado, prateleira 2' }),
+    notes: h('textarea', { maxlength: 500, rows: 2 }, p.notes || '')
+  };
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const noTaxonomy = !state.categories.length && !state.groups.length;
+
+  const form = h('form', { class: 'grid-form', novalidate: true, onsubmit: (e) => saveProduct(e, product, inputs, errorEl) },
+    h('div', { class: 'span-2' }, field('Nome do produto', inputs.name)),
+    field('Código', inputs.code),
+    field('Unidade', inputs.unit),
+    field('Categoria', inputs.category),
+    field('Grupo', inputs.group),
+    field(editing ? 'Quantidade atual' : 'Quantidade inicial', inputs.quantity, editing ? 'Para mudar, use Entrada, Saída ou Contagem.' : null),
+    field('Estoque mínimo', inputs.min, 'Abaixo disso o produto aparece em "Precisam de reposição".'),
+    h('div', { class: 'span-2' }, field('Onde fica', inputs.location)),
+    h('div', { class: 'span-2' }, field('Observações', inputs.notes)),
+    noTaxonomy ? h('p', { class: 'muted small span-2' }, state.level >= 3 ? 'Dica: crie categorias e grupos em "Categorias e grupos" para organizar melhor.' : 'Ainda não há categorias. Um gestor pode criá-las.') : null,
+    h('div', { class: 'span-2' }, errorEl),
+    h('div', { class: 'modal-actions span-2' },
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'),
+      h('button', { type: 'submit', class: 'btn btn-primary' }, editing ? 'Salvar alterações' : 'Cadastrar produto')));
+
+  openModal({ title: editing ? 'Editar produto' : 'Novo produto', body: form, wide: true });
+}
+
+function intOrNull(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 1000000000 ? n : null;
+}
+
+async function saveProduct(event, product, inputs, errorEl) {
+  event.preventDefault();
+  errorEl.textContent = '';
+  const name = inputs.name.value.trim();
+  const minQuantity = intOrNull(inputs.min.value);
+  const quantity = product ? product.quantity : intOrNull(inputs.quantity.value);
+  if (!name) { errorEl.textContent = 'Dê um nome ao produto.'; return; }
+  if (quantity === null || minQuantity === null) { errorEl.textContent = 'Quantidades precisam ser números inteiros, de 0 para cima.'; return; }
+
+  const dup = state.products.find((p) => p.id !== product?.id && normalize(p.name) === normalize(name));
+  if (dup && !product) {
+    const go = await confirmDialog({ title: 'Produto parecido', message: `Já existe "${dup.name}". Cadastrar mesmo assim?`, confirmLabel: 'Cadastrar' });
+    if (!go) { openProductForm(); return; }
+  }
+
+  const { F, db } = state.fb;
+  const data = {
+    name,
+    code: inputs.code.value.trim(),
+    categoryId: inputs.category.value,
+    groupId: inputs.group.value,
+    unit: inputs.unit.value,
+    minQuantity,
+    location: inputs.location.value.trim(),
+    notes: inputs.notes.value.trim(),
+    updatedAt: F.serverTimestamp(),
+    updatedBy: state.user.uid
+  };
+
+  await busy(event.submitter, async () => {
+    try {
+      if (product) {
+        await F.updateDoc(F.doc(db, 'products', product.id), data);
+        toast('Produto salvo.', 'success');
+      } else {
+        const ref = F.doc(F.collection(db, 'products'));
+        const batch = F.writeBatch(db);
+        const full = { ...data, quantity, createdAt: F.serverTimestamp(), createdBy: state.user.uid };
+        if (quantity > 0) {
+          const movRef = F.doc(F.collection(db, 'movements'));
+          full.lastMovementId = movRef.id;
+          batch.set(movRef, {
+            productId: ref.id, productName: name, type: 'inicial', quantity, before: 0, after: quantity,
+            note: 'Cadastro do produto', by: state.user.uid, byName: myName(), at: F.serverTimestamp()
+          });
+        }
+        batch.set(ref, full);
+        await batch.commit();
+        toast('Produto cadastrado.', 'success');
+      }
+      closeModal();
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
+async function deleteProduct(p) {
+  if (state.level < 3) return;
+  const ok = await confirmDialog({
+    title: 'Excluir produto',
+    message: `Excluir "${p.name}"? O histórico de movimentações continua guardado.`,
+    confirmLabel: 'Excluir produto',
+    danger: true
+  });
+  if (!ok) return;
+  const { F, db } = state.fb;
+  try {
+    const batch = F.writeBatch(db);
+    batch.delete(F.doc(db, 'products', p.id));
+    batch.set(F.doc(F.collection(db, 'audit')), auditEntry('Produto excluído', `${p.name} (estoque: ${p.quantity} ${p.unit || 'un'})`));
+    await batch.commit();
+    toast('Produto excluído.', 'success');
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+function auditEntry(action, detail) {
+  return {
+    action,
+    detail: String(detail).slice(0, 300),
+    actorUid: state.user.uid,
+    actorName: myName(),
+    at: state.fb.F.serverTimestamp()
+  };
+}
+
+// =====================================================================
+//  Entradas, saídas e contagem
+// =====================================================================
+function openMovement(p, type) {
+  if (state.level < 2 || (type === 'ajuste' && state.level < 3)) return;
+  const titles = { entrada: 'Registrar entrada', saida: 'Registrar saída', ajuste: 'Contagem de estoque' };
+  const qtyLabel = { entrada: 'Quantidade que chegou', saida: 'Quantidade que saiu', ajuste: 'Quantidade contada na prateleira' };
+  const notePh = { entrada: 'Ex.: Nota fiscal 1234, doação', saida: 'Ex.: Para a sala 3B, prof. Ana', ajuste: 'Ex.: Inventário de fim de semestre' };
+
+  const qty = h('input', { type: 'number', min: type === 'ajuste' ? 0 : 1, max: type === 'saida' ? p.quantity : 1000000000, step: 1, required: true, inputmode: 'numeric', value: type === 'ajuste' ? p.quantity : '' });
+  const note = h('input', { type: 'text', maxlength: 200, placeholder: notePh[type] });
+  const preview = h('p', { class: 'move-preview', 'aria-live': 'polite' });
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+
+  const updatePreview = () => {
+    const n = intOrNull(qty.value);
+    if (n === null) { preview.textContent = `Estoque atual: ${fmtNum(p.quantity)} ${p.unit || 'un'}`; return; }
+    const after = type === 'entrada' ? p.quantity + n : type === 'saida' ? p.quantity - n : n;
+    preview.textContent = `Estoque: ${fmtNum(p.quantity)} → ${fmtNum(after)} ${p.unit || 'un'}`;
+    preview.classList.toggle('bad', after < 0);
+  };
+  qty.addEventListener('input', updatePreview);
+  updatePreview();
+
+  const form = h('form', { class: 'stack-form', novalidate: true, onsubmit: (e) => saveMovement(e, p, type, qty, note, errorEl) },
+    h('p', { class: 'move-product' }, h('strong', {}, p.name), p.code ? ` · ${p.code}` : ''),
+    field(qtyLabel[type], qty),
+    field(type === 'saida' ? 'Para onde / para quem' : 'Observação', note),
+    preview,
+    errorEl,
+    h('div', { class: 'modal-actions' },
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'),
+      h('button', { type: 'submit', class: `btn ${type === 'saida' ? 'btn-out-solid' : 'btn-primary'}` }, titles[type])));
+
+  openModal({ title: titles[type], body: form });
+}
+
+async function saveMovement(event, p, type, qtyInput, noteInput, errorEl) {
+  event.preventDefault();
+  errorEl.textContent = '';
+  const n = intOrNull(qtyInput.value);
+  if (n === null || (type !== 'ajuste' && n === 0)) { errorEl.textContent = 'Digite uma quantidade válida.'; return; }
+  const { F, db } = state.fb;
+
+  await busy(event.submitter, async () => {
+    try {
+      await F.runTransaction(db, async (tx) => {
+        const ref = F.doc(db, 'products', p.id);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw Object.assign(new Error('gone'), { userMessage: 'Este produto foi excluído.' });
+        const before = Number(snap.data().quantity) || 0;
+        const after = type === 'entrada' ? before + n : type === 'saida' ? before - n : n;
+        if (after < 0) throw Object.assign(new Error('neg'), { userMessage: `Não dá para tirar ${n}: só há ${before} em estoque.` });
+        if (type === 'ajuste' && after === before) throw Object.assign(new Error('same'), { userMessage: 'A contagem é igual ao estoque atual. Nada a ajustar.' });
+        const movRef = F.doc(F.collection(db, 'movements'));
+        tx.set(movRef, {
+          productId: p.id, productName: snap.data().name, type, quantity: n, before, after,
+          note: noteInput.value.trim().slice(0, 200), by: state.user.uid, byName: myName(), at: F.serverTimestamp()
+        });
+        tx.update(ref, { quantity: after, lastMovementId: movRef.id, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+      });
+      closeModal();
+      toast(type === 'entrada' ? 'Entrada registrada.' : type === 'saida' ? 'Saída registrada.' : 'Contagem registrada.', 'success');
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
+// =====================================================================
+//  Histórico de movimentações
+// =====================================================================
+function renderMovements() {
+  const term = normalize($('#movement-search').value);
+  const type = $('#filter-movement-type').value;
+  const list = state.movements.filter((m) => (!type || m.type === type)
+    && (!term || normalize(`${m.productName} ${m.byName} ${m.note}`).includes(term)));
+  if (!list.length) {
+    clear($('#movement-rows'), h('tr', {}, h('td', { colspan: 7, class: 'empty' }, state.movements.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma movimentação registrada ainda.')));
+    return;
+  }
+  clear($('#movement-rows'), list.map((m) => h('tr', {},
+    h('td', { class: 'nowrap' }, fmtDateTime(m.at)),
+    h('td', {}, m.productName),
+    h('td', {}, h('span', { class: `type-tag ${m.type}` }, MOVE_LABEL[m.type] || m.type)),
+    h('td', { class: 'num' }, moveBadge(m)),
+    h('td', { class: 'num nowrap muted' }, `${fmtNum(m.before)} → `, h('strong', {}, fmtNum(m.after))),
+    h('td', {}, m.byName),
+    h('td', { class: 'muted' }, m.note || '—'))));
+}
+
+// =====================================================================
+//  Categorias e grupos
+// =====================================================================
+function renderTaxonomy() {
+  if (state.level < 3) return;
+  renderTaxonomyList('categories', $('#category-list'), 'categoryId', 'categoria');
+  renderTaxonomyList('groups', $('#group-list'), 'groupId', 'grupo');
+}
+
+function renderTaxonomyList(collectionName, listEl, key, noun) {
+  const items = state[collectionName];
+  if (!items.length) {
+    clear(listEl, h('li', { class: 'empty' }, `Nenhum ${noun} ainda.`));
+    return;
+  }
+  clear(listEl, items.map((item) => {
+    const used = state.products.filter((p) => p[key] === item.id).length;
+    return h('li', {},
+      h('div', { class: 'list-main' }, h('strong', {}, item.name), h('span', { class: 'muted small' }, used ? `${used} ${used === 1 ? 'produto' : 'produtos'}` : 'Sem produtos')),
+      h('div', { class: 'row-actions' },
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => renameTaxonomy(collectionName, item, noun) }, 'Renomear'),
+        h('button', { type: 'button', class: 'btn btn-sm btn-danger-ghost', onclick: () => deleteTaxonomy(collectionName, item, used, noun) }, 'Excluir')));
+  }));
+}
+
+async function addTaxonomy(event, collectionName, input, noun) {
+  event.preventDefault();
+  const name = input.value.trim().slice(0, 60);
+  if (!name) return;
+  if (state[collectionName].some((c) => normalize(c.name) === normalize(name))) {
+    toast(`Já existe ${noun === 'categoria' ? 'uma categoria' : 'um grupo'} com esse nome.`, 'error');
+    return;
+  }
+  const { F, db } = state.fb;
+  try {
+    const batch = F.writeBatch(db);
+    batch.set(F.doc(F.collection(db, collectionName)), { name, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+    batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} criada`.replace('Grupo criada', 'Grupo criado'), name));
+    await batch.commit();
+    input.value = '';
+    input.focus();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+function renameTaxonomy(collectionName, item, noun) {
+  const input = h('input', { type: 'text', maxlength: 60, required: true, value: item.name });
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: 'stack-form', onsubmit: async (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name || name === item.name) { closeModal(); return; }
+    const { F, db } = state.fb;
+    try {
+      const batch = F.writeBatch(db);
+      batch.update(F.doc(db, collectionName, item.id), { name, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+      batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} renomead${noun === 'grupo' ? 'o' : 'a'}`, `${item.name} → ${name}`));
+      await batch.commit();
+      closeModal();
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  } },
+  field('Novo nome', input), errorEl,
+  h('div', { class: 'modal-actions' },
+    h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'),
+    h('button', { type: 'submit', class: 'btn btn-primary' }, 'Renomear')));
+  openModal({ title: `Renomear ${noun}`, body: form });
+}
+
+async function deleteTaxonomy(collectionName, item, used, noun) {
+  if (used) {
+    toast(`"${item.name}" ainda tem ${used} ${used === 1 ? 'produto' : 'produtos'}. Mude esses produtos para outr${noun === 'grupo' ? 'o grupo' : 'a categoria'} antes de excluir.`, 'error');
+    return;
+  }
+  const ok = await confirmDialog({ title: `Excluir ${noun}`, message: `Excluir "${item.name}"?`, confirmLabel: 'Excluir', danger: true });
+  if (!ok) return;
+  const { F, db } = state.fb;
+  try {
+    const batch = F.writeBatch(db);
+    batch.delete(F.doc(db, collectionName, item.id));
+    batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} excluíd${noun === 'grupo' ? 'o' : 'a'}`, item.name));
+    await batch.commit();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// =====================================================================
+//  Usuários (somente admin)
+// =====================================================================
+function renderLegend() {
+  clear($('#roles-legend'), ['admin', 'gestor', 'operador', 'leitor'].map((key) => h('div', {},
+    h('dt', {}, h('span', { class: `role-chip role-${key}` }, ROLES[key].label)),
+    h('dd', {}, ROLES[key].desc))));
+}
+
+function renderPendingBadge() {
+  const pending = state.users.filter((u) => u.role === 'pendente' && u.active).length;
+  const badge = $('#pending-badge');
+  badge.textContent = pending;
+  badge.classList.toggle('hidden', !pending);
+}
+
+function renderUsers() {
+  if (state.level < 4) return;
+  const sorted = [...state.users].sort((a, b) => (a.role === 'pendente' ? -1 : 0) - (b.role === 'pendente' ? -1 : 0));
+  if (!sorted.length) {
+    clear($('#user-rows'), h('tr', {}, h('td', { colspan: 4, class: 'empty' }, 'Ninguém cadastrado ainda.')));
+    return;
+  }
+  clear($('#user-rows'), sorted.map((u) => {
+    const isMe = u.id === state.user.uid;
+    const locked = isMe || isAdminEmail(u.email);
+    const roleSelect = selectEl({ 'aria-label': `Nível de acesso de ${u.name}`, disabled: locked },
+      Object.entries(ROLES).map(([value, r]) => ({ value, label: r.label })), u.role);
+    roleSelect.addEventListener('change', () => changeUser(u, { role: roleSelect.value }, `Nível de ${u.name}: ${ROLES[u.role]?.label} → ${ROLES[roleSelect.value].label}`, roleSelect));
+    const statusBtn = h('button', {
+      type: 'button', class: `btn btn-sm ${u.active ? 'btn-ghost' : 'btn-primary'}`, disabled: locked,
+      onclick: async () => {
+        const ok = await confirmDialog({
+          title: u.active ? 'Desativar acesso' : 'Reativar acesso',
+          message: u.active ? `${u.name} não vai mais conseguir ver o inventário.` : `${u.name} volta a acessar com o nível ${ROLES[u.role]?.label}.`,
+          confirmLabel: u.active ? 'Desativar' : 'Reativar', danger: u.active
+        });
+        if (ok) changeUser(u, { active: !u.active }, `${u.name}: acesso ${u.active ? 'desativado' : 'reativado'}`);
+      }
+    }, u.active ? 'Desativar' : 'Reativar');
+
+    return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
+      h('td', {}, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, u.email)),
+      h('td', {}, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
+      h('td', {}, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn),
+      h('td', { class: 'nowrap muted' }, fmtDate(u.createdAt)));
+  }));
+}
+
+async function changeUser(u, changes, detail, selectToRevert) {
+  const { F, db } = state.fb;
+  try {
+    const batch = F.writeBatch(db);
+    batch.update(F.doc(db, 'users', u.id), { ...changes, updatedAt: F.serverTimestamp() });
+    batch.set(F.doc(F.collection(db, 'audit')), auditEntry('Acesso alterado', detail));
+    await batch.commit();
+    toast('Acesso atualizado.', 'success');
+  } catch (error) {
+    if (selectToRevert) selectToRevert.value = u.role;
+    reportError(error);
+  }
+}
+
+// =====================================================================
+//  Auditoria
+// =====================================================================
+function renderAudit() {
+  if (state.level < 4) return;
+  if (!state.audit.length) {
+    clear($('#audit-rows'), h('tr', {}, h('td', { colspan: 4, class: 'empty' }, 'Nenhum registro ainda.')));
+    return;
+  }
+  clear($('#audit-rows'), state.audit.map((a) => h('tr', {},
+    h('td', { class: 'nowrap' }, fmtDateTime(a.at)),
+    h('td', {}, a.actorName),
+    h('td', {}, a.action),
+    h('td', { class: 'muted' }, a.detail))));
+}
+
+// =====================================================================
+//  Minha conta
+// =====================================================================
+async function onSaveProfile(event) {
+  event.preventDefault();
+  const name = $('#profile-name').value.trim().slice(0, 80);
+  if (!name) return;
+  const { F, A, db } = state.fb;
+  await busy(event.submitter, async () => {
+    try {
+      await F.updateDoc(F.doc(db, 'users', state.user.uid), { name, updatedAt: F.serverTimestamp() });
+      await A.updateProfile(state.user, { displayName: name });
+      toast('Nome salvo.', 'success');
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
+async function onChangePassword(event) {
+  event.preventDefault();
+  const errorEl = $('#password-error');
+  errorEl.textContent = '';
+  const current = $('#pw-current').value;
+  const next = $('#pw-new').value;
+  const problem = passwordProblem(next);
+  if (!current) { errorEl.textContent = 'Digite a senha atual.'; return; }
+  if (problem) { errorEl.textContent = problem; return; }
+  const { A } = state.fb;
+  await busy(event.submitter, async () => {
+    try {
+      const cred = A.EmailAuthProvider.credential(state.user.email, current);
+      await A.reauthenticateWithCredential(state.user, cred);
+      await A.updatePassword(state.user, next);
+      $('#form-password').reset();
+      $('#pw-username').value = state.user.email;
+      toast('Senha trocada.', 'success');
+    } catch (error) {
+      errorEl.textContent = error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password'
+        ? 'A senha atual está errada.' : friendlyError(error);
+    }
+  });
+}
+
+// =====================================================================
+//  Exportação
+// =====================================================================
+function exportProducts() {
+  const rows = [['Produto', 'Código', 'Categoria', 'Grupo', 'Local', 'Quantidade', 'Unidade', 'Mínimo', 'Situação', 'Observações']];
+  for (const p of filteredProducts()) {
+    const status = stockStatus(p);
+    rows.push([p.name, p.code, catName(p.categoryId), groupName(p.groupId), p.location, p.quantity, p.unit || 'un', p.minQuantity,
+      status === 'out' ? 'Zerado' : status === 'low' ? 'No mínimo' : 'Ok', p.notes]);
+  }
+  downloadCsv(`inventario-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+}
+
+function exportMovements() {
+  const rows = [['Data e hora', 'Produto', 'Tipo', 'Quantidade', 'Antes', 'Depois', 'Responsável', 'Observação']];
+  for (const m of state.movements) {
+    rows.push([fmtDateTime(m.at), m.productName, MOVE_LABEL[m.type] || m.type, m.quantity, m.before, m.after, m.byName, m.note]);
+  }
+  downloadCsv(`movimentacoes-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+}
+
+// =====================================================================
+//  Eventos fixos
+// =====================================================================
+async function busy(button, fn) {
+  if (button) { button.disabled = true; button.classList.add('loading'); }
+  try { await fn(); } finally {
+    if (button) { button.disabled = false; button.classList.remove('loading'); }
+  }
+}
+
+function showAuthPanel(panel) {
+  for (const el of $$('.auth-panel')) el.classList.toggle('hidden', el.id !== `panel-${panel}`);
+  for (const el of $$('.form-error, .form-ok', $('#view-auth'))) el.textContent = '';
+  const first = $(`#panel-${panel} input`);
+  if (first && document.body.dataset.view === 'auth') first.focus();
+}
+
+function bindStaticUi() {
+  document.title = `Inventário · ${ORG_NAME}`;
+  $('#form-login').addEventListener('submit', onLogin);
+  $('#form-register').addEventListener('submit', onRegister);
+  $('#form-forgot').addEventListener('submit', onForgot);
+  $('#verify-resend').addEventListener('click', onResendVerification);
+  $('#verify-check').addEventListener('click', (e) => busy(e.currentTarget, () => state.verifyCheck?.(true)));
+  for (const btn of $$('[data-panel]')) btn.addEventListener('click', () => showAuthPanel(btn.dataset.panel));
+  for (const btn of $$('[data-signout]')) btn.addEventListener('click', () => signOutNow());
+  for (const btn of $$('.pass-toggle')) {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(btn.dataset.target);
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Ocultar' : 'Mostrar';
+      btn.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+    });
+  }
+  $('#reg-password').addEventListener('input', (e) => {
+    const problem = e.target.value ? passwordProblem(e.target.value) : '';
+    const hint = $('#reg-strength');
+    hint.textContent = problem || (e.target.value ? 'Senha ok.' : 'Pelo menos 8 caracteres, com letras e números.');
+    hint.classList.toggle('ok', Boolean(e.target.value) && !problem);
+  });
+
+  for (const btn of $$('.nav-item')) btn.addEventListener('click', () => { showSection(btn.dataset.section); $('#main').focus(); });
+  $('#menu-toggle').addEventListener('click', () => {
+    const open = $('#sidebar').classList.toggle('open');
+    $('#menu-toggle').setAttribute('aria-expanded', String(open));
+  });
+  window.addEventListener('hashchange', () => {
+    const target = location.hash.slice(1);
+    if (document.body.dataset.view === 'app' && target && target !== state.section) showSection(target);
+  });
+  const initial = location.hash.slice(1);
+  if (initial) state.section = initial;
+
+  document.addEventListener('click', (event) => {
+    for (const menu of $$('details.more[open]')) if (!menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') for (const menu of $$('details.more[open]')) { menu.open = false; menu.querySelector('summary').focus(); }
+  });
+  $('#new-product').addEventListener('click', () => openProductForm());
+  $('#product-search').addEventListener('input', debounce(renderProducts, 120));
+  $('#filter-category').addEventListener('change', renderProducts);
+  $('#filter-group').addEventListener('change', renderProducts);
+  $('#filter-low').addEventListener('change', renderProducts);
+  $('#movement-search').addEventListener('input', debounce(renderMovements, 120));
+  $('#filter-movement-type').addEventListener('change', renderMovements);
+  $('#export-products').addEventListener('click', exportProducts);
+  $('#export-movements').addEventListener('click', exportMovements);
+  $('#form-category').addEventListener('submit', (e) => addTaxonomy(e, 'categories', $('#category-name'), 'categoria'));
+  $('#form-group').addEventListener('submit', (e) => addTaxonomy(e, 'groups', $('#group-name'), 'grupo'));
+  $('#form-profile').addEventListener('submit', onSaveProfile);
+  $('#form-password').addEventListener('submit', onChangePassword);
+}
+
+// =====================================================================
+//  Aplicativo instalável (PWA)
+// =====================================================================
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  for (const btn of $$('[data-install]')) btn.classList.remove('hidden');
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  for (const btn of $$('[data-install]')) btn.classList.add('hidden');
+  toast('Aplicativo instalado. Ele aparece no menu Iniciar e na área de trabalho.', 'success');
+});
+for (const btn of $$('[data-install]')) {
+  btn.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    for (const b of $$('[data-install]')) b.classList.add('hidden');
+  });
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  }
+}

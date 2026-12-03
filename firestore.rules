@@ -1,0 +1,230 @@
+rules_version = '2';
+
+// =====================================================================
+//  Regras de segurança do Inventário Mediterrâneo
+//  Estas regras rodam nos servidores do Google: mesmo que alguém altere
+//  o JavaScript do site, não consegue passar por cima delas.
+//
+//  Hierarquia (nível):
+//    admin    (4) controle total, gerencia usuários, vê auditoria
+//    gestor   (3) produtos, categorias, grupos, ajustes e exclusões
+//    operador (2) cadastra/edita produtos, registra entradas e saídas
+//    leitor   (1) somente consulta
+//    pendente (0) conta nova esperando aprovação: não vê nada
+//  Ninguém acessa nada sem ter confirmado o e-mail.
+// =====================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Mantenha igual a ADMIN_EMAILS em js/config.js
+    function adminEmails() {
+      return ['juancerqueiramiranda@gmail.com'];
+    }
+
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return verified() && request.auth.token.email.lower() in adminEmails();
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function roleLevel(role) {
+      return {'admin': 4, 'gestor': 3, 'operador': 2, 'leitor': 1}.get(role, 0);
+    }
+
+    function level() {
+      return isSuperAdmin() ? 4
+        : (verified() && exists(userPath(request.auth.uid))
+            ? (get(userPath(request.auth.uid)).data.active == true
+                ? roleLevel(get(userPath(request.auth.uid)).data.role)
+                : 0)
+            : 0);
+    }
+
+    function str(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function count(value) {
+      return value is int && value >= 0 && value <= 1000000000;
+    }
+
+    // ---------------- Usuários ----------------
+    match /users/{uid} {
+      allow read: if verified() && (request.auth.uid == uid || level() >= 4);
+
+      // Cada pessoa cria o próprio perfil uma vez, sempre como "pendente".
+      // Só os e-mails de adminEmails() podem nascer como admin.
+      allow create: if verified()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
+        && str(request.resource.data.name, 1, 80)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.active == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.role == 'pendente'
+            || (isSuperAdmin() && request.resource.data.role == 'admin'));
+
+      // A própria pessoa só pode trocar o nome.
+      // O admin pode trocar papel e status de qualquer um.
+      allow update: if verified()
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && str(request.resource.data.name, 1, 80)
+        && (
+          (request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt']))
+          ||
+          (level() >= 4
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'role', 'active', 'updatedAt'])
+            && request.resource.data.role in ['admin', 'gestor', 'operador', 'leitor', 'pendente']
+            && request.resource.data.active is bool)
+        );
+
+      allow delete: if false; // contas são desativadas, nunca apagadas
+    }
+
+    // ---------------- Categorias e grupos ----------------
+    function validTaxonomy() {
+      return request.resource.data.keys().hasOnly(['name', 'updatedAt', 'updatedBy'])
+        && str(request.resource.data.name, 1, 60)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    match /categories/{id} {
+      allow read: if level() >= 1;
+      allow create, update: if level() >= 3 && validTaxonomy();
+      allow delete: if level() >= 3;
+    }
+
+    match /groups/{id} {
+      allow read: if level() >= 1;
+      allow create, update: if level() >= 3 && validTaxonomy();
+      allow delete: if level() >= 3;
+    }
+
+    // ---------------- Produtos ----------------
+    function movementPath(movId) {
+      return /databases/$(database)/documents/movements/$(movId);
+    }
+
+    function validProduct(d) {
+      return d.keys().hasOnly(['name', 'code', 'categoryId', 'groupId', 'unit', 'quantity', 'minQuantity',
+                               'location', 'notes', 'lastMovementId', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['name', 'quantity', 'minQuantity', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && str(d.name, 1, 120)
+        && (!('code' in d) || str(d.code, 0, 40))
+        && (!('categoryId' in d) || str(d.categoryId, 0, 64))
+        && (!('groupId' in d) || str(d.groupId, 0, 64))
+        && (!('unit' in d) || str(d.unit, 0, 20))
+        && (!('location' in d) || str(d.location, 0, 80))
+        && (!('notes' in d) || str(d.notes, 0, 500))
+        && (!('lastMovementId' in d) || str(d.lastMovementId, 1, 64))
+        && count(d.quantity)
+        && count(d.minQuantity)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    // Toda mudança de quantidade precisa vir junto com um registro NOVO
+    // em /movements (no mesmo lote). Assim nenhum número muda sem histórico.
+    function quantityChangeIsLogged() {
+      return request.resource.data.lastMovementId is string
+        && !exists(movementPath(request.resource.data.lastMovementId))
+        && existsAfter(movementPath(request.resource.data.lastMovementId));
+    }
+
+    match /products/{id} {
+      allow read: if level() >= 1;
+
+      allow create: if level() >= 2
+        && validProduct(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid
+        && (request.resource.data.quantity == 0 || quantityChangeIsLogged());
+
+      allow update: if level() >= 2
+        && validProduct(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy
+        && (request.resource.data.quantity == resource.data.quantity || quantityChangeIsLogged());
+
+      allow delete: if level() >= 3;
+    }
+
+    // ---------------- Movimentações (histórico imutável) ----------------
+    function productPath(pid) {
+      return /databases/$(database)/documents/products/$(pid);
+    }
+
+    match /movements/{movId} {
+      allow read: if level() >= 1;
+
+      allow create: if level() >= 2
+        && request.resource.data.keys().hasOnly(['productId', 'productName', 'type', 'quantity', 'before', 'after',
+                                                 'note', 'by', 'byName', 'at'])
+        && str(request.resource.data.productId, 1, 64)
+        && str(request.resource.data.productName, 1, 120)
+        && str(request.resource.data.byName, 1, 80)
+        && (!('note' in request.resource.data) || str(request.resource.data.note, 0, 200))
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time
+        && count(request.resource.data.quantity)
+        && count(request.resource.data.before)
+        && count(request.resource.data.after)
+        // o produto, depois do lote, aponta para esta movimentação e tem a quantidade final
+        && getAfter(productPath(request.resource.data.productId)).data.lastMovementId == movId
+        && getAfter(productPath(request.resource.data.productId)).data.quantity == request.resource.data.after
+        && (
+          (request.resource.data.type == 'inicial'
+            && !exists(productPath(request.resource.data.productId))
+            && request.resource.data.before == 0
+            && request.resource.data.after == request.resource.data.quantity)
+          ||
+          (request.resource.data.type in ['entrada', 'saida', 'ajuste']
+            && exists(productPath(request.resource.data.productId))
+            && get(productPath(request.resource.data.productId)).data.quantity == request.resource.data.before
+            && (
+              (request.resource.data.type == 'entrada'
+                && request.resource.data.quantity > 0
+                && request.resource.data.after == request.resource.data.before + request.resource.data.quantity)
+              || (request.resource.data.type == 'saida'
+                && request.resource.data.quantity > 0
+                && request.resource.data.after == request.resource.data.before - request.resource.data.quantity)
+              || (request.resource.data.type == 'ajuste'
+                && level() >= 3
+                && request.resource.data.after == request.resource.data.quantity)
+            ))
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ---------------- Auditoria (histórico imutável) ----------------
+    match /audit/{id} {
+      allow read: if level() >= 4;
+      allow create: if level() >= 3
+        && request.resource.data.keys().hasOnly(['action', 'detail', 'actorUid', 'actorName', 'at'])
+        && str(request.resource.data.action, 1, 60)
+        && str(request.resource.data.detail, 0, 300)
+        && str(request.resource.data.actorName, 1, 80)
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // Qualquer outro caminho: bloqueado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
