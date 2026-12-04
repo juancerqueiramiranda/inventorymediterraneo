@@ -68,3 +68,16 @@ jobs:
             3. A instalação não pede permissão de administrador.
 
             O programa carrega o sistema publicado, então as atualizações chegam sozinhas.
+
+      - name: Apagar versões antigas do instalador
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          atual="programa-v${{ github.run_number }}"
+          for tag in $(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[].tagName'); do
+            if [ "$tag" != "$atual" ] && [[ "$tag" == programa-v* ]]; then
+              echo "Apagando $tag"
+              gh release delete "$tag" --repo "${{ github.repository }}" --cleanup-tag --yes
+            fi
+          done
