@@ -24,6 +24,12 @@ O site é público (qualquer pessoa pode ver o código no GitHub), então **nada
 - Conta desativada perde o acesso na hora, mesmo com a página aberta.
 - Contas não são apagadas, só desativadas (o histórico continua apontando para quem fez).
 
+### Nível Dev
+- Definido pelo e-mail nas regras do servidor (`devEmails()`), não por um campo que alguém possa editar. Não aparece na lista de níveis e ninguém consegue atribuí-lo.
+- O modo manutenção é aplicado no servidor: com ele ligado, as regras tratam todo mundo (menos o Dev) como sem acesso.
+- A configuração geral (`config/app`) é pública só para leitura (aviso e manutenção aparecem no login); só o Dev grava.
+- O registro de erros aceita gravação de qualquer pessoa logada, com campos e tamanhos validados; só o Dev lê e apaga.
+
 ### Integridade dos dados
 - Todo campo é validado no servidor: tipo, tamanho máximo e só os campos esperados.
 - Quantidades são números inteiros, nunca negativos.

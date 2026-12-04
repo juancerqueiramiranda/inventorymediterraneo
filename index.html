@@ -17,6 +17,9 @@
 <body>
   <noscript><p class="noscript">Ative o JavaScript para usar o inventário.</p></noscript>
 
+  <!-- Faixas no topo: aviso geral, atualização e "ver como" (preenchidas pelo sistema) -->
+  <div class="banners" id="banners" aria-live="polite"></div>
+
   <!-- Carregando -->
   <div class="view boot" id="view-boot" aria-busy="true">
     <img src="assets/logo.svg" alt="" width="64" height="64" />
@@ -281,6 +284,17 @@
     </section>
   </main>
 
+  <!-- Modo manutenção -->
+  <main class="view gate hidden" id="view-maintenance">
+    <section class="gate-card gate-center">
+      <button type="button" class="logo-link gate-logo" data-go-login aria-label="Voltar para a tela de login" title="Voltar para a tela de login"><img src="assets/logo.svg" alt="" width="56" height="56" /></button>
+      <h1>Sistema em manutenção</h1>
+      <p id="maintenance-text">Estamos fazendo ajustes no inventário. Volte em alguns minutos.</p>
+      <p class="muted small">Esta tela libera sozinha quando a manutenção terminar.</p>
+      <button type="button" class="btn btn-ghost" data-signout>Sair</button>
+    </section>
+  </main>
+
   <!-- Falha ao abrir -->
   <main class="view gate hidden" id="view-error">
     <section class="gate-card gate-center">
@@ -324,6 +338,7 @@
         <button type="button" class="nav-item" data-section="usuarios" data-min="4">Usuários <span class="nav-badge hidden" id="pending-badge"></span></button>
         <button type="button" class="nav-item" data-section="historico" data-min="4">Histórico</button>
         <button type="button" class="nav-item" data-section="perfil" data-min="1">Minha conta</button>
+        <button type="button" class="nav-item nav-dev" data-section="dev" data-min="5">Dev <span class="nav-badge hidden" id="dev-badge"></span></button>
       </nav>
       <div class="sidebar-foot">
         <p class="who"><span id="who-name"></span><span class="who-user" id="who-user"></span><span class="role-chip" id="who-role"></span></p>
@@ -524,6 +539,23 @@
             <tbody id="audit-rows"></tbody>
           </table>
         </div>
+      </section>
+
+      <!-- Dev (só o desenvolvedor) -->
+      <section class="section hidden" id="sec-dev">
+        <header class="section-head">
+          <div>
+            <h1>Dev</h1>
+            <p class="muted">Ferramentas de desenvolvimento. Só você vê esta área.</p>
+          </div>
+        </header>
+        <div class="tabs" role="tablist" aria-label="Ferramentas Dev">
+          <button type="button" class="tab" role="tab" data-devtab="diagnostico">Diagnóstico</button>
+          <button type="button" class="tab" role="tab" data-devtab="erros">Erros <span class="nav-badge hidden" id="dev-tab-badge"></span></button>
+          <button type="button" class="tab" role="tab" data-devtab="avisos">Avisos e manutenção</button>
+          <button type="button" class="tab" role="tab" data-devtab="dados">Backup e importação</button>
+        </div>
+        <div id="dev-panel" role="tabpanel"></div>
       </section>
 
       <!-- Minha conta -->

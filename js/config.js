@@ -20,6 +20,10 @@ export const firebaseConfig = {
 // é a lista ADMIN_EMAILS dentro de firestore.rules — mantenha as duas iguais.
 export const ADMIN_EMAILS = ['juancerqueiramiranda@gmail.com'];
 
+// Nível Dev (ferramentas de desenvolvimento). Só estes e-mails.
+// Quem garante de verdade é devEmails() em firestore.rules — mantenha as duas iguais.
+export const DEV_EMAILS = ['juancerqueiramiranda@gmail.com'];
+
 // Sai da conta sozinho depois deste tempo sem uso (computador compartilhado).
 export const IDLE_MINUTES = 30;
 

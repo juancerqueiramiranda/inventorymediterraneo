@@ -23,6 +23,7 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 
 | Nível | Pode |
 |---|---|
+| **Desenvolvedor** | Só o e-mail em `DEV_EMAILS` (js/config.js) e `devEmails()` (firestore.rules). Tudo do administrador e o menu **Dev** |
 | **Administrador** | Tudo. Libera contas novas, muda níveis, desativa pessoas e vê o Histórico |
 | **Gestor** | Produtos, grupos e setores, contagem de estoque e exclusões |
 | **Operador** | Cadastra e edita produtos, registra entradas e saídas |
@@ -104,6 +105,14 @@ A tela mostra um código curto (o detalhe técnico fica no console do navegador,
 | `BANCO` | O banco Firestore ainda não foi criado no projeto |
 | `REDE` / `TEMPO` | Sem internet, ou o banco não respondeu |
 | `SDK` | O navegador não conseguiu baixar o Firebase (rede da escola bloqueando `gstatic.com`?) |
+
+## Menu Dev (só o desenvolvedor)
+
+- **Diagnóstico:** versão do sistema e do Firebase, ambiente (navegador, app ou programa), conexão e tempo de resposta do banco, dados da sessão, cache do app (com botão para limpar) e "Copiar diagnóstico".
+- **Ver como:** mostra as telas como Administrador, Gestor, Operador ou Consulta veriam. É só visual; uma faixa roxa no topo leva de volta ao modo Dev.
+- **Erros:** o sistema registra sozinho os erros de qualquer pessoa logada (permissão, conexão, e-mail, falhas inesperadas), com quem, quando, onde e em qual navegador. Só o Dev vê.
+- **Avisos e manutenção:** aviso geral numa faixa no topo (inclusive no login); **modo manutenção**, que bloqueia todo mundo menos o Dev, também no servidor; e **"Atualizar todos agora"**, que faz quem estiver com o sistema aberto recarregar a versão nova em 10 segundos.
+- **Backup e importação:** backup completo em JSON e importação de produtos por planilha CSV, com prévia, validação linha a linha e criação de grupos e setores.
 
 ## Programa para Windows (.exe)
 

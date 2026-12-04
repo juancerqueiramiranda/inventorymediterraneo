@@ -6,7 +6,8 @@ rules_version = '2';
 //  o JavaScript do site, não consegue passar por cima delas.
 //
 //  Hierarquia (nível):
-//    admin    (4) controle total, gerencia usuários, vê auditoria
+//    dev      (5) só o desenvolvedor (por e-mail): ferramentas Dev, manutenção, erros
+//    admin    (4) controle total, gerencia usuários, vê o histórico
 //    gestor   (3) produtos, categorias, grupos, ajustes e exclusões
 //    operador (2) cadastra/edita produtos, registra entradas e saídas
 //    leitor   (1) somente consulta
@@ -30,6 +31,24 @@ service cloud.firestore {
       return verified() && request.auth.token.email.lower() in adminEmails();
     }
 
+    // Nível Dev: só estes e-mails. Mantenha igual a DEV_EMAILS em js/config.js
+    function devEmails() {
+      return ['juancerqueiramiranda@gmail.com'];
+    }
+
+    function isDev() {
+      return verified() && request.auth.token.email.lower() in devEmails();
+    }
+
+    function configPath() {
+      return /databases/$(database)/documents/config/app;
+    }
+
+    // Modo manutenção: bloqueia todo mundo, menos o Dev
+    function maintenanceOn() {
+      return exists(configPath()) && get(configPath()).data.get('maintenance', false) == true;
+    }
+
     function userPath(uid) {
       return /databases/$(database)/documents/users/$(uid);
     }
@@ -39,7 +58,9 @@ service cloud.firestore {
     }
 
     function level() {
-      return isSuperAdmin() ? 4
+      return isDev() ? 5
+        : maintenanceOn() ? 0
+        : isSuperAdmin() ? 4
         : (verified() && exists(userPath(request.auth.uid))
             ? (get(userPath(request.auth.uid)).data.active == true
                 ? roleLevel(get(userPath(request.auth.uid)).data.role)
@@ -249,6 +270,40 @@ service cloud.firestore {
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.at == request.time;
       allow update, delete: if false;
+    }
+
+    // ---------------- Configuração geral (aviso, manutenção, atualização) ----------------
+    // Leitura pública: o aviso e a manutenção aparecem até na tela de login.
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if isDev()
+        && doc == 'app'
+        && request.resource.data.keys().hasOnly(['notice', 'noticeTone', 'maintenance', 'maintenanceMessage', 'reloadToken', 'updatedAt', 'updatedBy'])
+        && str(request.resource.data.get('notice', ''), 0, 300)
+        && request.resource.data.get('noticeTone', 'info') in ['info', 'warn']
+        && request.resource.data.get('maintenance', false) is bool
+        && str(request.resource.data.get('maintenanceMessage', ''), 0, 300)
+        && str(request.resource.data.get('reloadToken', ''), 0, 40)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    // ---------------- Registro de erros (só o Dev lê) ----------------
+    match /errors/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['code', 'message', 'where', 'env', 'version', 'ua', 'uid', 'email', 'username', 'at'])
+        && str(request.resource.data.code, 1, 80)
+        && str(request.resource.data.message, 0, 400)
+        && str(request.resource.data.where, 0, 60)
+        && str(request.resource.data.env, 0, 30)
+        && str(request.resource.data.version, 0, 30)
+        && str(request.resource.data.ua, 0, 220)
+        && str(request.resource.data.email, 0, 120)
+        && str(request.resource.data.username, 0, 40)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.at == request.time;
+      allow read, delete: if isDev();
+      allow update: if false;
     }
 
     // Qualquer outro caminho: bloqueado.

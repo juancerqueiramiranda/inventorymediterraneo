@@ -1,5 +1,9 @@
-import { ADMIN_EMAILS, IDLE_MINUTES, ORG_NAME } from './config.js';
-import { initFirebase, isConfigured } from './firebase.js';
+import { ADMIN_EMAILS, DEV_EMAILS, IDLE_MINUTES, ORG_NAME } from './config.js';
+import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
+import { createDev } from './dev.js';
+
+// Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
+export const APP_VERSION = '2026.12.04';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar
@@ -11,6 +15,7 @@ if (window.top !== window.self) {
 }
 
 export const ROLES = {
+  dev: { label: 'Desenvolvedor', level: 5, desc: 'Ferramentas de desenvolvimento. Só o desenvolvedor do sistema.' },
   admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver o histórico.' },
   gestor: { label: 'Gestor', level: 3, desc: 'Produtos, grupos e setores, ajustes de contagem e exclusões.' },
   operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos e registra entradas e saídas.' },
@@ -36,6 +41,11 @@ const state = {
   users: [],
   audit: [],
   listeners: [],
+  realLevel: 0,        // nível de verdade (o servidor usa este)
+  viewAs: null,        // Dev vendo a tela como outro nível (só visual)
+  config: null,        // config/app: aviso, manutenção, atualização
+  reloadToken: undefined,
+  errors: [],
   day: { movements: null, audit: null },     // { date: 'AAAA-MM-DD', items: [] } quando um dia está escolhido
   dayUnsub: { movements: null, audit: null },
   profileUnsub: null,
@@ -58,6 +68,7 @@ if (!isConfigured) {
 
 async function boot() {
   state.fb = await initFirebase();
+  listenConfig();
   state.fb.A.onAuthStateChanged(state.fb.auth, (user) => handleAuth(user).catch((error) => showError(error)));
 }
 
@@ -84,6 +95,7 @@ function showError(error, fallback = 'ERRO') {
   // Detalhe técnico só no console; a tela mostra um código curto para repassar ao administrador.
   console.error('[inventário] falha ao abrir:', error?.code || '', error?.message || error);
   const code = ERROR_CODES[error?.code] || fallback;
+  logError(error?.code || code, error?.message || '', 'abrir-sistema');
   $('#error-code').textContent = code;
   $('#error-text').textContent = code === 'REDE' || code === 'TEMPO'
     ? 'A conexão com o servidor não respondeu. Verifique a internet e tente de novo. Se continuar, avise o administrador do sistema informando o código abaixo.'
@@ -104,15 +116,47 @@ function showView(name) {
   if (name === 'boot') watchBoot(); else clearTimeout(bootTimer);
 }
 
-function reportError(error) {
+function reportError(error, where) {
   console.error(error);
+  if (state.config?.maintenance && error?.code === 'permission-denied' && state.realLevel < 5) return; // a tela de manutenção já explica
   toast(friendlyError(error), 'error');
+  logError(error?.code || 'erro', error?.message || String(error), where || state.section);
 }
+
+// ---------- Registro automático de erros (só o Dev vê) ----------
+const loggedRecently = new Map();
+let loggedCount = 0;
+function logError(code, message, where) {
+  try {
+    const user = state.fb?.auth.currentUser;
+    if (!user || loggedCount >= 30) return;
+    const key = `${code}|${where}`;
+    if (Date.now() - (loggedRecently.get(key) || 0) < 60000) return; // não repete o mesmo erro em menos de 1 min
+    loggedRecently.set(key, Date.now());
+    loggedCount += 1;
+    const { F, db } = state.fb;
+    F.addDoc(F.collection(db, 'errors'), {
+      code: String(code || 'erro').slice(0, 80),
+      message: String(message || '').slice(0, 400),
+      where: String(where || document.body.dataset.view || '').slice(0, 60),
+      env: isDesktopApp() ? 'programa' : window.matchMedia('(display-mode: standalone)').matches ? 'app' : 'navegador',
+      version: APP_VERSION,
+      ua: navigator.userAgent.slice(0, 220),
+      uid: user.uid,
+      email: String(user.email || '').slice(0, 120),
+      username: String(state.profile?.username || '').slice(0, 40),
+      at: F.serverTimestamp()
+    }).catch(() => {});
+  } catch { /* registrar erro nunca pode quebrar o sistema */ }
+}
+window.addEventListener('error', (e) => logError('js-erro', `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`, 'global'));
+window.addEventListener('unhandledrejection', (e) => logError(e.reason?.code || 'promessa-rejeitada', e.reason?.message || String(e.reason), 'global'));
 
 // =====================================================================
 //  Autenticação
 // =====================================================================
 const isAdminEmail = (email) => ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
+const isDevEmail = (email) => DEV_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
 
 // ---------- Usuário no padrão nome.cmed ----------
 export const USERNAME_RE = /^[a-z0-9]{2,20}\.cmed$/;
@@ -339,10 +383,20 @@ async function onChooseUsername(event) {
 }
 
 function applyProfile(profile) {
-  const previousLevel = state.level;
+  const previousReal = state.realLevel;
   state.profile = profile;
   const roleLevel = profile && profile.active ? (ROLES[profile.role]?.level ?? 0) : 0;
-  state.level = isAdminEmail(state.user?.email) ? 4 : roleLevel;
+  state.realLevel = isDevEmail(state.user?.email) ? 5 : isAdminEmail(state.user?.email) ? 4 : roleLevel;
+  if (state.realLevel < 5) state.viewAs = null;
+  state.level = state.viewAs || state.realLevel;
+  renderBanners();
+
+  if (state.config?.maintenance && state.realLevel < 5 && state.realLevel > 0) {
+    stopDataListeners();
+    $('#maintenance-text').textContent = state.config.maintenanceMessage || 'Estamos fazendo ajustes no inventário. Volte em alguns minutos.';
+    showView('maintenance');
+    return;
+  }
 
   if (state.level === 0) {
     stopDataListeners();
@@ -355,7 +409,7 @@ function applyProfile(profile) {
     return;
   }
 
-  if (previousLevel !== state.level || !state.listeners.length) {
+  if (previousReal !== state.realLevel || !state.listeners.length) {
     stopDataListeners();
     startDataListeners();
   }
@@ -421,6 +475,7 @@ async function sendVerificationEmail(user) {
     return true;
   } catch (error) {
     console.warn('[inventário] falha ao enviar confirmação:', error.code, error.message);
+    logError(error.code || 'email-falhou', error.message, 'confirmar-email');
     unlockResend();
     setVerifyStatus(error.code === 'auth/too-many-requests'
       ? 'Foram muitos envios seguidos. Espere alguns minutos e clique em "Reenviar e-mail".'
@@ -555,6 +610,7 @@ async function desktopGoogleLogin(errorEl) {
       : typeof error === 'string' ? 'Não foi possível entrar com o Google agora. Tente de novo.'
       : friendlyError(error);
     if (typeof error === 'string') console.warn('[inventário] login pelo navegador:', error);
+    if (!['cancelled'].includes(code)) logError(code || 'login-programa', typeof error === 'string' ? error : error?.message, 'login-google-programa');
   }
 }
 
@@ -684,9 +740,12 @@ function startDataListeners() {
   listen(F.query(F.collection(db, 'categories'), F.orderBy('name')), 'categories', renderAll);
   listen(F.query(F.collection(db, 'groups'), F.orderBy('name')), 'groups', renderAll);
   listen(F.query(F.collection(db, 'movements'), F.orderBy('at', 'desc'), F.limit(300)), 'movements', renderAll);
-  if (state.level >= 4) {
+  if (state.realLevel >= 4) {
     listen(F.query(F.collection(db, 'users'), F.orderBy('createdAt', 'desc')), 'users', () => { renderUsers(); renderPendingBadge(); });
     listen(F.query(F.collection(db, 'audit'), F.orderBy('at', 'desc'), F.limit(300)), 'audit', renderAudit);
+  }
+  if (state.realLevel >= 5) {
+    listen(F.query(F.collection(db, 'errors'), F.orderBy('at', 'desc'), F.limit(500)), 'errors', () => dev.onErrors());
   }
 }
 
@@ -698,7 +757,7 @@ function stopDataListeners() {
     state.dayUnsub[key] = null;
     state.day[key] = null;
   }
-  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [] });
+  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [], errors: [] });
 }
 
 function stopListeners() {
@@ -735,7 +794,7 @@ function renderShell() {
   $('#who-user').textContent = state.profile?.username || '';
   $('#profile-user').value = state.profile?.username || '';
   $('#profile-sector').value = state.profile?.sector || '';
-  const roleKey = isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
+  const roleKey = isDevEmail(state.user?.email) ? 'dev' : isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-name').value = state.profile?.name || '';
@@ -750,6 +809,8 @@ function renderShell() {
 function showSection(section) {
   if (!canSee(section)) section = 'painel';
   state.section = section;
+  document.body.dataset.section = section;
+  if (section === 'dev') dev.render();
   for (const sec of $$('.section')) sec.classList.toggle('hidden', sec.id !== `sec-${section}`);
   for (const btn of $$('.nav-item')) {
     const active = btn.dataset.section === section;
@@ -767,6 +828,95 @@ function renderAll() {
   renderProducts();
   renderMovements();
   renderTaxonomy();
+}
+
+// =====================================================================
+//  Nível Dev: ver como, configuração geral, faixas e atualização forçada
+// =====================================================================
+const dev = createDev({
+  state, ROLES, APP_VERSION, SDK_VERSION,
+  auditEntry: (...args) => auditEntry(...args),
+  myName: () => myName(),
+  reportError: (e) => reportError(e, 'dev'),
+  isDesktopApp: () => isDesktopApp(),
+  setViewAs,
+  ignoreReloadToken: (token) => { state.reloadToken = token; },
+  logAudit: async (action, detail) => {
+    try { const { F, db } = state.fb; await F.addDoc(F.collection(db, 'audit'), auditEntry(action, detail)); } catch { /* opcional */ }
+  }
+});
+
+function setViewAs(level) {
+  if (state.realLevel < 5) return;
+  state.viewAs = level || null;
+  state.level = state.viewAs || state.realLevel;
+  renderShell();
+  renderAll();
+  renderUsers();
+  renderAudit();
+  renderBanners();
+  showSection(level ? 'painel' : 'dev');
+  toast(level ? `Vendo como ${Object.values(ROLES).find((r) => r.level === level)?.label}.` : 'De volta ao modo Dev.', 'success');
+}
+
+function listenConfig() {
+  const { F, db } = state.fb;
+  F.onSnapshot(F.doc(db, 'config', 'app'), (snap) => {
+    const before = state.config;
+    state.config = snap.exists() ? snap.data() : {};
+    // Atualização forçada: o primeiro valor visto é a referência; se mudar depois, recarrega.
+    const token = state.config.reloadToken || '';
+    if (state.reloadToken === undefined) state.reloadToken = token;
+    else if (token && token !== state.reloadToken) { state.reloadToken = token; scheduleReload(); }
+    renderBanners();
+    dev.onConfig();
+    // Manutenção ligou/desligou: reavalia a tela de quem está logado
+    if (before && Boolean(before.maintenance) !== Boolean(state.config.maintenance) && state.profile && state.user?.emailVerified) {
+      applyProfile(state.profile);
+    }
+  }, () => { state.config = state.config || {}; });
+}
+
+let reloadTimer = null;
+function scheduleReload() {
+  clearInterval(reloadTimer);
+  let left = 10;
+  state.reloadCountdown = left;
+  renderBanners();
+  reloadTimer = setInterval(() => {
+    left -= 1;
+    state.reloadCountdown = left;
+    renderBanners();
+    if (left <= 0) { clearInterval(reloadTimer); location.reload(); }
+  }, 1000);
+}
+
+function renderBanners() {
+  const box = $('#banners');
+  const items = [];
+  const cfg = state.config || {};
+  if (state.reloadCountdown !== undefined) {
+    items.push(h('div', { class: 'banner banner-update', role: 'status' },
+      h('span', {}, `Uma versão nova do sistema foi publicada. Atualizando em ${Math.max(0, state.reloadCountdown)}s…`),
+      h('button', { type: 'button', class: 'banner-btn', onclick: () => location.reload() }, 'Atualizar agora')));
+  }
+  if (cfg.maintenance && state.realLevel >= 5) {
+    items.push(h('div', { class: 'banner banner-warn' },
+      h('span', {}, 'Modo manutenção ligado: só você está usando o sistema.'),
+      h('button', { type: 'button', class: 'banner-btn', onclick: () => { showSection('dev'); $('[data-devtab="avisos"]')?.click(); } }, 'Gerenciar')));
+  }
+  if (cfg.notice) {
+    items.push(h('div', { class: `banner ${cfg.noticeTone === 'warn' ? 'banner-warn' : 'banner-info'}`, role: 'status' }, h('span', {}, cfg.notice)));
+  }
+  if (state.viewAs && state.realLevel >= 5) {
+    const label = Object.values(ROLES).find((r) => r.level === state.viewAs)?.label || '';
+    items.push(h('div', { class: 'banner banner-viewas' },
+      h('span', {}, `Você está vendo o sistema como ${label}. É só visual: seu acesso continua de Dev.`),
+      h('button', { type: 'button', class: 'banner-btn', onclick: () => setViewAs(null) }, 'Voltar ao modo Dev')));
+  }
+  clear(box, items);
+  document.body.classList.toggle('has-banner', items.length > 0);
+  document.body.style.setProperty('--banner-h', `${box.offsetHeight}px`);
 }
 
 // =====================================================================
@@ -1275,10 +1425,13 @@ function renderUsers() {
   }
   clear($('#user-rows'), sorted.map((u) => {
     const isMe = u.id === state.user.uid;
-    const locked = isMe || isAdminEmail(u.email);
-    const roleSelect = selectEl({ 'aria-label': `Nível de acesso de ${u.name}`, disabled: locked },
-      Object.entries(ROLES).map(([value, r]) => ({ value, label: r.label })), u.role);
-    for (const option of roleSelect.options) option.title = ROLES[option.value]?.desc || '';
+    const locked = isMe || isAdminEmail(u.email) || isDevEmail(u.email);
+    const roleSelect = isDevEmail(u.email)
+      ? h('span', { class: 'role-chip role-dev' }, ROLES.dev.label)
+      : selectEl({ 'aria-label': `Nível de acesso de ${u.name}`, disabled: locked },
+        Object.entries(ROLES).filter(([value]) => value !== 'dev').map(([value, r]) => ({ value, label: r.label })), u.role);
+    if (roleSelect.tagName !== 'SELECT') roleSelect.options = [];
+    for (const option of roleSelect.options || []) option.title = ROLES[option.value]?.desc || '';
     roleSelect.addEventListener('change', () => changeUser(u, { role: roleSelect.value }, `Nível de ${u.name}: ${ROLES[u.role]?.label} → ${ROLES[roleSelect.value].label}`, roleSelect));
     const statusBtn = h('button', {
       type: 'button', class: `btn btn-sm ${u.active ? 'btn-ghost' : 'btn-primary'}`, disabled: locked,
