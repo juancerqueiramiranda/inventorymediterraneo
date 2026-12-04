@@ -907,7 +907,7 @@ function renderBanners() {
   }
   if (cfg.maintenance && state.realLevel >= 5) {
     items.push(h('div', { class: 'banner banner-warn' },
-      h('span', {}, 'Modo manutenção ligado: só você está usando o sistema.'),
+      h('span', {}, 'Modo manutenção ligado'),
       h('button', { type: 'button', class: 'banner-btn', onclick: () => { showSection('dev'); $('[data-devtab="avisos"]')?.click(); } }, 'Gerenciar')));
   }
   if (cfg.notice) {
@@ -916,7 +916,7 @@ function renderBanners() {
   if (state.viewAs && state.realLevel >= 5) {
     const label = Object.values(ROLES).find((r) => r.level === state.viewAs)?.label || '';
     items.push(h('div', { class: 'banner banner-viewas' },
-      h('span', {}, `Você está vendo o sistema como ${label}. É só visual: seu acesso continua de Dev.`),
+      h('span', {}, `Vendo como ${label}`),
       h('button', { type: 'button', class: 'banner-btn', onclick: () => setViewAs(null) }, 'Voltar ao modo Dev')));
   }
   clear(box, items);
@@ -1272,7 +1272,7 @@ function renderMovements() {
   const day = state.day.movements;
   $('#movement-info').textContent = day
     ? (day.loading ? 'Carregando…' : `${fmtNum(list.length)} ${list.length === 1 ? 'movimentação' : 'movimentações'} em ${fmtDay(day.date)}.`)
-    : 'Mostrando as 300 mais recentes. Escolha uma data para ver tudo de um dia. O histórico não pode ser editado nem apagado.';
+    : '';
   if (!list.length) {
     const msg = day ? (day.loading ? 'Carregando…' : 'Nenhuma movimentação neste dia.')
       : state.movements.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma movimentação registrada ainda.';
@@ -1488,7 +1488,7 @@ function renderAudit() {
   const day = state.day.audit;
   $('#audit-info').textContent = day
     ? (day.loading ? 'Carregando…' : `${fmtNum(list.length)} ${list.length === 1 ? 'registro' : 'registros'} em ${fmtDay(day.date)}.`)
-    : 'Mostrando os 300 mais recentes. Escolha uma data para ver tudo de um dia.';
+    : '';
   if (!list.length) {
     const msg = day ? (day.loading ? 'Carregando…' : 'Nenhum registro neste dia.')
       : state.audit.length ? 'Nada encontrado com essa busca.' : 'Nenhum registro ainda.';

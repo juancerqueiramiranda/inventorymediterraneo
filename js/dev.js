@@ -63,7 +63,7 @@ export function createDev(ctx) {
     ], state.viewAs || '');
     viewSelect.addEventListener('change', () => ctx.setViewAs(viewSelect.value ? Number(viewSelect.value) : null));
 
-    const connOut = h('p', { class: 'muted small', 'aria-live': 'polite' }, 'Mede quanto o banco demora para responder.');
+    const connOut = h('p', { class: 'muted small', 'aria-live': 'polite' });
     const sessionBox = h('div', {}, h('p', { class: 'muted small' }, 'Carregando…'));
     const cacheBox = h('div', {}, h('p', { class: 'muted small' }, 'Carregando…'));
 
@@ -153,7 +153,6 @@ export function createDev(ctx) {
 
     return h('div', { class: 'dev-grid' },
       card('Ver como',
-        h('p', { class: 'muted small' }, 'Mostra as telas como outro nível veria, para conferir botões e menus. É só visual: o servidor continua usando o seu acesso de Dev.'),
         field('Ver o sistema como', viewSelect)),
       card('Sistema', kv(Object.entries(info))),
       card('Sessão', sessionBox),
@@ -234,7 +233,6 @@ export function createDev(ctx) {
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => exportErrors() }, 'Exportar planilha'),
         h('button', { type: 'button', class: 'btn btn-danger-ghost', onclick: clearAll }, 'Apagar todos')),
       countEl,
-      h('p', { class: 'muted small' }, 'O sistema registra sozinho os erros que acontecem com qualquer pessoa logada: falhas de permissão, de conexão, de e-mail e erros inesperados. Clique numa linha para ver os detalhes.'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
         h('thead', {}, h('tr', {}, ['Quando', 'Código', 'Mensagem', 'Onde', 'Quem'].map((t) => h('th', { scope: 'col' }, t)))),
         rowsBox)));
@@ -330,19 +328,16 @@ export function createDev(ctx) {
 
     return h('div', { class: 'dev-grid' },
       card('Aviso geral',
-        h('p', { class: 'muted small' }, 'Aparece numa faixa no topo para todo mundo, inclusive na tela de login.'),
         field('Mensagem', noticeText),
         field('Tipo', tone),
-        cfg.notice ? h('p', { class: 'small' }, 'Publicado agora: ', h('strong', {}, cfg.notice)) : h('p', { class: 'muted small' }, 'Nenhum aviso publicado.'),
         h('div', { class: 'row-gap' },
           h('button', { type: 'button', class: 'btn btn-primary', onclick: publishNotice }, cfg.notice ? 'Atualizar aviso' : 'Publicar aviso'),
           cfg.notice ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: removeNotice }, 'Remover aviso') : null)),
       card('Modo manutenção',
-        h('p', { class: `maint-state ${cfg.maintenance ? 'on' : ''}` }, cfg.maintenance ? 'Ligado: só você está usando o sistema.' : 'Desligado: o sistema está liberado.'),
-        field('Mensagem na tela de manutenção', maintText, 'Opcional. Se ficar em branco, aparece uma mensagem padrão.'),
+        h('p', { class: `maint-state ${cfg.maintenance ? 'on' : ''}` }, cfg.maintenance ? 'Ligado' : 'Desligado'),
+        field('Mensagem na tela de manutenção', maintText),
         h('button', { type: 'button', class: `btn ${cfg.maintenance ? 'btn-primary' : 'btn-danger'}`, onclick: toggleMaintenance }, cfg.maintenance ? 'Desligar manutenção' : 'Ligar manutenção')),
       card('Forçar atualização',
-        h('p', { class: 'muted small' }, 'Use depois de publicar uma mudança importante, para ninguém continuar numa versão antiga.'),
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: forceReload }, 'Atualizar todos agora')));
   }
 
@@ -396,7 +391,7 @@ export function createDev(ctx) {
     const fileInput = h('input', { type: 'file', accept: '.csv,text/csv', class: 'sr-only', id: 'import-file' });
     const fileLabel = h('label', { for: 'import-file', class: 'file-drop' },
       h('strong', {}, 'Escolher planilha (.csv)'),
-      h('span', { class: 'muted small' }, 'No Excel: Arquivo → Salvar como → CSV. A planilha exportada pelo próprio sistema também serve.'));
+      h('span', { class: 'muted small' }, 'Excel: Salvar como → CSV'));
     const previewBox = h('div', { class: 'import-preview' });
     fileInput.addEventListener('change', async () => {
       const file = fileInput.files?.[0];
@@ -411,11 +406,9 @@ export function createDev(ctx) {
 
     return h('div', { class: 'dev-grid' },
       card('Backup completo',
-        h('p', { class: 'muted small' }, 'Baixa um arquivo com tudo: produtos, movimentações, grupos, setores, usuários, histórico, erros e configuração. Guarde num lugar seguro: ele tem dados das pessoas.'),
         h('button', { type: 'button', class: 'btn btn-primary', onclick: downloadBackup }, 'Baixar backup')),
       h('article', { class: 'panel dev-card dev-wide' },
         h('h2', {}, 'Importar produtos de planilha'),
-        h('p', { class: 'muted small' }, 'Colunas aceitas: Produto (obrigatória), Código, Grupo, Setor, Local, Quantidade, Unidade, Mínimo, Observações. A ordem não importa.'),
         h('div', { class: 'row-gap' },
           fileLabel, fileInput,
           h('button', { type: 'button', class: 'btn btn-ghost', onclick: downloadTemplate }, 'Baixar modelo')),

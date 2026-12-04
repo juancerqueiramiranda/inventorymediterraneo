@@ -700,3 +700,4 @@ input.sr-only:focus-visible + .file-drop, .file-drop:focus-within { box-shadow: 
 .import-table { max-height: 360px; overflow: auto; margin: 0.75rem 0; }
 body.has-banner .sidebar { height: calc(100vh - var(--banner-h, 0px)); }
 @media (max-width: 860px) { body.has-banner .sidebar { height: auto; } }
+#movement-info:empty, #audit-info:empty { display: none; }
