@@ -21,6 +21,8 @@ export const ROLES = {
 const MOVE_LABEL = { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste', inicial: 'Estoque inicial' };
 const UNITS = ['un', 'cx', 'pct', 'resma', 'rolo', 'par', 'kg', 'L', 'm'];
 
+let bootTimer = null;
+
 const state = {
   fb: null,
   user: null,
@@ -48,24 +50,56 @@ registerServiceWorker();
 if (!isConfigured) {
   showView('setup');
 } else {
-  boot().catch((error) => {
-    console.error(error);
-    showView('setup');
-    clear($('#view-setup .gate-card'),
-      h('h1', {}, 'Não foi possível abrir o sistema'),
-      h('p', {}, 'Verifique a conexão com a internet e recarregue a página. Se continuar, fale com o administrador do sistema.'),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => location.reload() }, 'Recarregar'));
-  });
+  watchBoot();
+  boot().catch((error) => showError(error, 'SDK'));
 }
 
 async function boot() {
   state.fb = await initFirebase();
-  state.fb.A.onAuthStateChanged(state.fb.auth, (user) => handleAuth(user).catch(reportError));
+  state.fb.A.onAuthStateChanged(state.fb.auth, (user) => handleAuth(user).catch((error) => showError(error)));
+}
+
+// ---------- Nunca ficar preso na tela "Abrindo inventário" ----------
+function watchBoot() {
+  clearTimeout(bootTimer);
+  bootTimer = setTimeout(() => {
+    if (document.body.dataset.view === 'boot') showError({ code: 'timeout' }, 'TEMPO');
+  }, 20000);
+}
+
+const ERROR_CODES = {
+  'permission-denied': 'PERM',
+  'unavailable': 'REDE',
+  'auth/network-request-failed': 'REDE',
+  'failed-precondition': 'BANCO',
+  'not-found': 'BANCO',
+  'deadline-exceeded': 'REDE',
+  'timeout': 'TEMPO'
+};
+
+function showError(error, fallback = 'ERRO') {
+  clearTimeout(bootTimer);
+  // Detalhe técnico só no console; a tela mostra um código curto para repassar ao administrador.
+  console.error('[inventário] falha ao abrir:', error?.code || '', error?.message || error);
+  const code = ERROR_CODES[error?.code] || fallback;
+  $('#error-code').textContent = code;
+  $('#error-text').textContent = code === 'REDE' || code === 'TEMPO'
+    ? 'A conexão com o servidor não respondeu. Verifique a internet e tente de novo. Se continuar, avise o administrador do sistema informando o código abaixo.'
+    : 'O servidor recusou a abertura do inventário. Tente de novo; se continuar, avise o administrador do sistema informando o código abaixo.';
+  showView('error');
+}
+
+async function retryOpen(event) {
+  if (!state.fb) { location.reload(); return; }
+  await busy(event.currentTarget, async () => {
+    try { await handleAuth(state.fb.auth.currentUser); } catch (error) { showError(error); }
+  });
 }
 
 function showView(name) {
   for (const view of $$('.view')) view.classList.toggle('hidden', view.id !== `view-${name}`);
   document.body.dataset.view = name;
+  if (name === 'boot') watchBoot(); else clearTimeout(bootTimer);
 }
 
 function reportError(error) {
@@ -150,7 +184,7 @@ async function handleAuth(user) {
   const { F, db } = state.fb;
   state.profileUnsub = F.onSnapshot(F.doc(db, 'users', user.uid), (snap) => {
     applyProfile(snap.exists() ? { id: snap.id, ...snap.data() } : null);
-  }, reportError);
+  }, (error) => showError(error));
   startIdleTimer();
 }
 
@@ -161,8 +195,9 @@ async function ensureProfile(user) {
   if (snap.exists()) { clearPending(user.uid); return true; }
   const pending = readPending(user.uid);
   if (!pending) return false;
+  if (!pending.sector) return false;
   try {
-    await createProfile(user, pending.name, pending.username);
+    await createProfile(user, pending.name, pending.username, pending.sector);
     return true;
   } catch (error) {
     state.usernameError = error.code === 'username-taken'
@@ -172,13 +207,14 @@ async function ensureProfile(user) {
   }
 }
 
-async function createProfile(user, name, username) {
+async function createProfile(user, name, username, sector) {
   const { F, db } = state.fb;
   if (await usernameTaken(username)) throw Object.assign(new Error('taken'), { code: 'username-taken' });
   const batch = F.writeBatch(db);
   batch.set(F.doc(db, 'users', user.uid), {
     name: name.slice(0, 80),
     username,
+    sector: sector.slice(0, 40),
     email: user.email,
     role: isAdminEmail(user.email) ? 'admin' : 'pendente',
     active: true,
@@ -195,6 +231,7 @@ function showUsernameView(user) {
   $('#un-name').value = pending?.name || user.displayName || '';
   $('#un-user').value = pending?.username || suggestUsername(user);
   $('#un-email').value = user.email;
+  $('#un-sector').value = pending?.sector || '';
   $('#username-error').textContent = state.usernameError || '';
   state.usernameError = '';
   showView('username');
@@ -208,13 +245,15 @@ async function onChooseUsername(event) {
   const user = state.fb.auth.currentUser;
   const name = $('#un-name').value.trim();
   const username = normalizeUsername($('#un-user').value);
-  if (!name) { errorEl.textContent = 'Digite seu nome.'; return; }
+  const sector = $('#un-sector').value;
+  if (!name) { errorEl.textContent = 'Digite seu nome completo.'; return; }
   const problem = usernameProblem(username);
   if (problem) { errorEl.textContent = problem; return; }
+  if (!sector) { errorEl.textContent = 'Escolha o seu setor.'; return; }
   await busy(event.submitter, async () => {
     try {
-      await createProfile(user, name, username);
-      await handleAuth(user);
+      await createProfile(user, name, username, sector);
+      await handleAuth(user).catch((error) => showError(error));
     } catch (error) {
       errorEl.textContent = error.code === 'username-taken' ? `O usuário ${username} já está em uso. Escolha outro.` : friendlyError(error);
     }
@@ -256,7 +295,7 @@ function startVerifyPolling() {
       if (user.emailVerified) {
         stopVerifyPolling();
         await user.getIdToken(true); // atualiza o token com email_verified = true
-        await handleAuth(user);
+        await handleAuth(user).catch((error) => showError(error));
       } else if (manual) {
         $('#verify-status').textContent = 'Ainda não recebemos a confirmação. Clique no link do e-mail e tente de novo.';
       }
@@ -313,12 +352,14 @@ async function onRegister(event) {
   errorEl.textContent = '';
   const name = $('#reg-name').value.trim();
   const username = normalizeUsername($('#reg-user').value);
+  const sector = $('#reg-sector').value;
   const email = $('#reg-email').value.trim();
   const password = $('#reg-password').value;
   const password2 = $('#reg-password2').value;
   if (!name || !username || !email || !password) { errorEl.textContent = 'Preencha todos os campos.'; return; }
   const userProblem = usernameProblem(username);
   if (userProblem) { errorEl.textContent = userProblem; return; }
+  if (!sector) { errorEl.textContent = 'Escolha o seu setor.'; return; }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errorEl.textContent = 'Digite um e-mail válido.'; return; }
   const problem = passwordProblem(password);
   if (problem) { errorEl.textContent = problem; return; }
@@ -331,7 +372,7 @@ async function onRegister(event) {
       await A.setPersistence(auth, A.browserSessionPersistence);
       const cred = await A.createUserWithEmailAndPassword(auth, email, password);
       // O usuário é reservado assim que o e-mail for confirmado (as regras exigem e-mail confirmado).
-      savePending(cred.user.uid, { name: name.slice(0, 80), username });
+      savePending(cred.user.uid, { name: name.slice(0, 80), username, sector });
       await A.updateProfile(cred.user, { displayName: name.slice(0, 80) });
       await A.sendEmailVerification(cred.user, actionSettings());
       $('#form-register').reset();
@@ -522,6 +563,7 @@ function renderShell() {
   $('#who-name').textContent = myName();
   $('#who-user').textContent = state.profile?.username || '';
   $('#profile-user').value = state.profile?.username || '';
+  $('#profile-sector').value = state.profile?.sector || '';
   const roleKey = isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
@@ -532,6 +574,7 @@ function renderShell() {
   $('#greeting').textContent = `Olá, ${first}`;
   $('#today').textContent = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   renderLegend();
+  if (state.level < 4) $('#pending-notice').classList.add('hidden');
 }
 
 function showSection(section) {
@@ -1015,13 +1058,19 @@ function renderPendingBadge() {
   const badge = $('#pending-badge');
   badge.textContent = pending;
   badge.classList.toggle('hidden', !pending);
+  const notice = $('#pending-notice');
+  notice.classList.toggle('hidden', !pending);
+  clear(notice,
+    h('span', {}, h('strong', {}, pending === 1 ? '1 pessoa aguardando liberação.' : `${pending} pessoas aguardando liberação.`),
+      ' Escolha o nível de acesso de cada uma.'),
+    h('span', { class: 'notice-go' }, 'Ver pessoas'));
 }
 
 function renderUsers() {
   if (state.level < 4) return;
   const sorted = [...state.users].sort((a, b) => (a.role === 'pendente' ? -1 : 0) - (b.role === 'pendente' ? -1 : 0));
   if (!sorted.length) {
-    clear($('#user-rows'), h('tr', {}, h('td', { colspan: 4, class: 'empty' }, 'Ninguém cadastrado ainda.')));
+    clear($('#user-rows'), h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'Ninguém cadastrado ainda.')));
     return;
   }
   clear($('#user-rows'), sorted.map((u) => {
@@ -1044,6 +1093,7 @@ function renderUsers() {
 
     return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
       h('td', {}, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
+      h('td', {}, u.sector || h('span', { class: 'muted' }, '—')),
       h('td', {}, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
       h('td', {}, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn),
       h('td', { class: 'nowrap muted' }, fmtDate(u.createdAt)));
@@ -1086,13 +1136,15 @@ function renderAudit() {
 async function onSaveProfile(event) {
   event.preventDefault();
   const name = $('#profile-name').value.trim().slice(0, 80);
-  if (!name) return;
+  const sector = $('#profile-sector').value;
+  if (!name) { toast('Digite seu nome.', 'error'); return; }
+  if (!sector) { toast('Escolha o seu setor.', 'error'); return; }
   const { F, A, db } = state.fb;
   await busy(event.submitter, async () => {
     try {
-      await F.updateDoc(F.doc(db, 'users', state.user.uid), { name, updatedAt: F.serverTimestamp() });
+      await F.updateDoc(F.doc(db, 'users', state.user.uid), { name, sector, updatedAt: F.serverTimestamp() });
       await A.updateProfile(state.user, { displayName: name });
-      toast('Nome salvo.', 'success');
+      toast('Dados salvos.', 'success');
     } catch (error) {
       reportError(error);
     }
@@ -1214,6 +1266,16 @@ function bindStaticUi() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') for (const menu of $$('details.more[open]')) { menu.open = false; menu.querySelector('summary').focus(); }
+  });
+  $('#pending-notice').addEventListener('click', () => showSection('usuarios'));
+  $('#error-retry').addEventListener('click', retryOpen);
+  // Atalho: tecla / abre a busca de produtos
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== '/' || document.body.dataset.view !== 'app') return;
+    if (event.target.closest('input, textarea, select, [contenteditable]') || $('#modal').open) return;
+    event.preventDefault();
+    showSection('produtos');
+    $('#product-search').focus();
   });
   $('#new-product').addEventListener('click', () => openProductForm());
   $('#product-search').addEventListener('input', debounce(renderProducts, 120));

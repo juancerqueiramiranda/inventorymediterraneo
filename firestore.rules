@@ -85,8 +85,10 @@ service cloud.firestore {
       // Só os e-mails de adminEmails() podem nascer como admin.
       allow create: if verified()
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['name', 'username', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
+        // cadastro completo é obrigatório (vale também para quem entra com Google)
+        && request.resource.data.keys().hasOnly(['name', 'username', 'sector', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
         && str(request.resource.data.name, 1, 80)
+        && str(request.resource.data.sector, 1, 40)
         && request.resource.data.username is string
         && existsAfter(usernamePath(request.resource.data.username))
         && getAfter(usernamePath(request.resource.data.username)).data.uid == uid
@@ -97,7 +99,7 @@ service cloud.firestore {
         && (request.resource.data.role == 'pendente'
             || (isSuperAdmin() && request.resource.data.role == 'admin'));
 
-      // A própria pessoa só pode trocar o nome.
+      // A própria pessoa só pode trocar o nome e o setor.
       // O admin pode trocar papel e status de qualquer um.
       allow update: if verified()
         && request.resource.data.updatedAt == request.time
@@ -105,12 +107,13 @@ service cloud.firestore {
         && request.resource.data.get('username', '') == resource.data.get('username', '')
         && request.resource.data.createdAt == resource.data.createdAt
         && str(request.resource.data.name, 1, 80)
+        && (!('sector' in request.resource.data) || str(request.resource.data.sector, 1, 40))
         && (
           (request.auth.uid == uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt']))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'updatedAt']))
           ||
           (level() >= 4
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'role', 'active', 'updatedAt'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'role', 'active', 'updatedAt'])
             && request.resource.data.role in ['admin', 'gestor', 'operador', 'leitor', 'pendente']
             && request.resource.data.active is bool)
         );

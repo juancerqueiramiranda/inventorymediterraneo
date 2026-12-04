@@ -29,7 +29,7 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 | **Consulta** | Só visualiza o estoque e o histórico |
 | **Aguardando liberação** | Conta nova: não vê nada até um administrador escolher o nível |
 
-Todo mundo tem um usuário no padrão **`nome.cmed`** (2 a 20 letras minúsculas ou números antes do ponto, sem repetir). É ele que se digita para entrar; quem digitar só `juan` entra como `juan.cmed`. O e-mail serve para confirmar a identidade e recuperar a senha. Quem entra com Google escolhe o `nome.cmed` no primeiro acesso.
+Todo mundo tem um usuário no padrão **`nome.cmed`** (2 a 20 letras minúsculas ou números antes do ponto, sem repetir). É ele que se digita para entrar; quem digitar só `juan` entra como `juan.cmed`. O e-mail serve para confirmar a identidade e recuperar a senha. Todo cadastro, inclusive pelo Google, exige nome completo, `nome.cmed` e setor; quem entra com Google preenche isso no primeiro acesso, e o servidor recusa perfis incompletos.
 
 Quem cria conta confirma o e-mail e fica aguardando. O administrador vê um aviso em **Usuários** e escolhe o nível da pessoa; a tela dela libera sozinha.
 
@@ -80,6 +80,17 @@ A `apiKey` do Firebase é pública por natureza; quem protege os dados são as r
 4. Peça para a equipe criar as contas e libere cada pessoa em **Usuários**.
 
 ---
+
+## Se aparecer "Não foi possível abrir o inventário"
+
+A tela mostra um código curto (o detalhe técnico fica no console do navegador, F12):
+
+| Código | O que costuma ser |
+|---|---|
+| `PERM` | Regras do Firestore não publicadas ou desatualizadas: cole de novo `firestore.rules` e publique |
+| `BANCO` | O banco Firestore ainda não foi criado no projeto |
+| `REDE` / `TEMPO` | Sem internet, ou o banco não respondeu |
+| `SDK` | O navegador não conseguiu baixar o Firebase (rede da escola bloqueando `gstatic.com`?) |
 
 ## Instalar como aplicativo
 

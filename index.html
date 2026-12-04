@@ -97,6 +97,24 @@
             <span class="field-hint" id="reg-user-hint">Formato nome.cmed: letras minúsculas e números, sem acento.</span>
           </label>
           <label class="field">
+            <span class="field-label">Setor</span>
+            <select id="reg-sector" required>
+            <option value="">Escolha o seu setor</option>
+            <option value="Secretaria">Secretaria</option>
+            <option value="Coordenação">Coordenação</option>
+            <option value="Direção">Direção</option>
+            <option value="Almoxarifado">Almoxarifado</option>
+            <option value="Professor(a)">Professor(a)</option>
+            <option value="Tecnologia (TI)">Tecnologia (TI)</option>
+            <option value="Manutenção">Manutenção</option>
+            <option value="Limpeza">Limpeza</option>
+            <option value="Cantina">Cantina</option>
+            <option value="Biblioteca">Biblioteca</option>
+            <option value="Financeiro">Financeiro</option>
+            <option value="Outro">Outro</option>
+            </select>
+          </label>
+          <label class="field">
             <span class="field-label">E-mail</span>
             <input type="email" id="reg-email" autocomplete="email" required maxlength="120" />
             <span class="field-hint">Para confirmar sua identidade e recuperar a senha.</span>
@@ -168,8 +186,8 @@
   <main class="view gate hidden" id="view-username">
     <section class="gate-card">
       <img class="gate-logo" src="assets/logo.svg" alt="" width="56" height="56" />
-      <h1>Escolha seu usuário</h1>
-      <p class="muted">É com ele que você entra no inventário e que aparece para a equipe.</p>
+      <h1>Complete seu cadastro</h1>
+      <p class="muted">Falta pouco. O administrador usa estes dados para liberar o seu acesso, e o usuário é o que você digita para entrar.</p>
       <form id="form-username" novalidate>
         <label class="field">
           <span class="field-label">Nome completo</span>
@@ -181,14 +199,46 @@
           <span class="field-hint">Formato nome.cmed: letras minúsculas e números, sem acento.</span>
         </label>
         <label class="field">
+            <span class="field-label">Setor</span>
+            <select id="un-sector" required>
+            <option value="">Escolha o seu setor</option>
+            <option value="Secretaria">Secretaria</option>
+            <option value="Coordenação">Coordenação</option>
+            <option value="Direção">Direção</option>
+            <option value="Almoxarifado">Almoxarifado</option>
+            <option value="Professor(a)">Professor(a)</option>
+            <option value="Tecnologia (TI)">Tecnologia (TI)</option>
+            <option value="Manutenção">Manutenção</option>
+            <option value="Limpeza">Limpeza</option>
+            <option value="Cantina">Cantina</option>
+            <option value="Biblioteca">Biblioteca</option>
+            <option value="Financeiro">Financeiro</option>
+            <option value="Outro">Outro</option>
+            </select>
+          </label>
+        <label class="field">
           <span class="field-label">E-mail</span>
           <input type="email" id="un-email" disabled />
         </label>
         <p class="form-error" id="username-error" role="alert"></p>
-        <button class="btn btn-primary btn-block" type="submit">Continuar</button>
+        <button class="btn btn-primary btn-block" type="submit">Concluir cadastro</button>
       </form>
       <div class="auth-links">
         <button type="button" class="link" data-signout>Usar outra conta</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Falha ao abrir -->
+  <main class="view gate hidden" id="view-error">
+    <section class="gate-card gate-center">
+      <img class="gate-logo" src="assets/logo.svg" alt="" width="56" height="56" />
+      <h1 id="error-title">Não foi possível abrir o inventário</h1>
+      <p id="error-text">Verifique sua conexão com a internet e tente de novo. Se continuar, avise o administrador do sistema informando o código abaixo.</p>
+      <p class="error-code">Código: <strong id="error-code"></strong></p>
+      <div class="stack">
+        <button type="button" class="btn btn-primary" id="error-retry">Tentar de novo</button>
+        <button type="button" class="link" data-signout>Sair</button>
       </div>
     </section>
   </main>
@@ -243,6 +293,7 @@
             <p class="muted" id="today"></p>
           </div>
         </header>
+        <button type="button" class="notice hidden" id="pending-notice"></button>
         <div class="stats" id="stats"></div>
         <div class="split">
           <article class="panel">
@@ -266,7 +317,7 @@
           </div>
         </header>
         <div class="toolbar">
-          <input type="search" id="product-search" placeholder="Buscar por nome, código ou local" aria-label="Buscar produtos" maxlength="80" />
+          <input type="search" id="product-search" placeholder="Buscar por nome, código ou local  ( / )" aria-label="Buscar produtos (atalho: tecla /)" maxlength="80" />
           <select id="filter-category" aria-label="Filtrar por categoria"></select>
           <select id="filter-group" aria-label="Filtrar por grupo"></select>
           <label class="check"><input type="checkbox" id="filter-low" /><span>Só estoque baixo</span></label>
@@ -363,6 +414,7 @@
             <thead>
               <tr>
                 <th scope="col">Pessoa</th>
+                <th scope="col">Setor</th>
                 <th scope="col">Nível de acesso</th>
                 <th scope="col">Situação</th>
                 <th scope="col">Desde</th>
@@ -412,11 +464,29 @@
                 <input type="text" id="profile-user" disabled />
               </label>
               <label class="field">
+              <span class="field-label">Setor</span>
+              <select id="profile-sector" required>
+              <option value="">Escolha o seu setor</option>
+              <option value="Secretaria">Secretaria</option>
+              <option value="Coordenação">Coordenação</option>
+              <option value="Direção">Direção</option>
+              <option value="Almoxarifado">Almoxarifado</option>
+              <option value="Professor(a)">Professor(a)</option>
+              <option value="Tecnologia (TI)">Tecnologia (TI)</option>
+              <option value="Manutenção">Manutenção</option>
+              <option value="Limpeza">Limpeza</option>
+              <option value="Cantina">Cantina</option>
+              <option value="Biblioteca">Biblioteca</option>
+              <option value="Financeiro">Financeiro</option>
+              <option value="Outro">Outro</option>
+              </select>
+          </label>
+              <label class="field">
                 <span class="field-label">E-mail</span>
                 <input type="email" id="profile-email" disabled />
               </label>
               <p class="muted small">Nível de acesso: <strong id="profile-role"></strong></p>
-              <button type="submit" class="btn btn-primary">Salvar nome</button>
+              <button type="submit" class="btn btn-primary">Salvar dados</button>
             </form>
           </article>
           <article class="panel">

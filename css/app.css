@@ -454,3 +454,14 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
 .install-help ol { flex: 1; min-width: 220px; margin: 0 0 0.75rem; padding-left: 1.2rem; }
 .install-help li { margin-bottom: 0.4rem; }
 .install-help p { flex-basis: 100%; }
+
+/* ---------- Erro ao abrir e avisos ---------- */
+.error-code { font-size: 0.9rem; color: var(--ink-2); background: var(--mist); display: inline-block; padding: 0.35rem 0.75rem; border-radius: var(--r-sm); }
+.notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%;
+  margin-bottom: 1.25rem; padding: 0.9rem 1.1rem; border: 1px solid #f0d49b; border-left: 4px solid var(--sun);
+  border-radius: var(--r-md); background: #fff8ea; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.notice:hover { background: #fff3d9; }
+.notice strong { font-weight: 650; }
+.notice-go { font-weight: 600; color: var(--aegean-dark); white-space: nowrap; }
