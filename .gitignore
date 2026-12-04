@@ -4,3 +4,5 @@ inventory-mediterraneo-*.json
 service-account*.json
 .firebase/
 node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

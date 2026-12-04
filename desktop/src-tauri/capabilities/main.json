@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "O site publicado pode pedir ao programa só uma coisa: fazer o login com Google pelo navegador.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["https://juancerqueiramiranda.github.io/*"]
+  },
+  "permissions": ["allow-google-login"]
+}

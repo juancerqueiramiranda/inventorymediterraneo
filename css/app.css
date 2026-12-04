@@ -501,3 +501,9 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
 .date-filter { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .date-filter input[type="date"] { width: auto; min-height: 38px; padding: 0.35rem 0.6rem; }
 .date-filter .day-step { min-width: 34px; font-size: 1.1rem; padding: 0; }
+
+/* ---------- Login pelo navegador (programa) ---------- */
+.desktop-wait { text-align: center; }
+.desktop-wait p { margin-bottom: 0.5rem; }
+.spinner { width: 36px; height: 36px; margin: 0.25rem auto 1rem; border-radius: 50%; border: 3px solid var(--aegean-soft); border-top-color: var(--aegean); animation: spin 0.8s linear infinite; }
+.install-help a { color: var(--aegean); font-weight: 600; }

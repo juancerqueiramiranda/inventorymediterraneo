@@ -524,8 +524,43 @@ async function onForgot(event) {
 }
 
 // ---------- Login com Google (popup: funciona no GitHub Pages e no app instalado) ----------
+// Dentro do programa de Windows (Tauri) o Google não permite login na janela.
+const isDesktopApp = () => typeof window.__TAURI_INTERNALS__?.invoke === 'function';
+let desktopAttempt = 0;
+
+async function desktopGoogleLogin(errorEl) {
+  const attempt = ++desktopAttempt;
+  openModal({
+    title: 'Continue no navegador',
+    body: h('div', { class: 'desktop-wait' },
+      h('div', { class: 'spinner', 'aria-hidden': 'true' }),
+      h('p', {}, 'Abrimos o seu navegador para você entrar com o Google. Escolha sua conta lá.'),
+      h('p', { class: 'muted small' }, 'Depois é só voltar para cá: o programa entra sozinho.')),
+    actions: [h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { desktopAttempt++; closeModal(); } }, 'Cancelar')],
+    onClose: () => { if (attempt === desktopAttempt) desktopAttempt++; }
+  });
+  try {
+    const token = await window.__TAURI_INTERNALS__.invoke('google_login');
+    if (attempt !== desktopAttempt) return; // cancelado aqui no programa
+    const { A, auth } = state.fb;
+    await A.setPersistence(auth, $('#login-remember').checked ? A.browserLocalPersistence : A.browserSessionPersistence);
+    await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(token));
+    closeModal();
+  } catch (error) {
+    if (attempt !== desktopAttempt) return;
+    closeModal();
+    const code = typeof error === 'string' ? error : error?.code;
+    errorEl.textContent = code === 'cancelled' ? 'Login com Google cancelado.'
+      : code === 'timeout' ? 'O tempo para entrar acabou. Clique em "Entrar com Google" de novo.'
+      : typeof error === 'string' ? 'Não foi possível entrar com o Google agora. Tente de novo.'
+      : friendlyError(error);
+    if (typeof error === 'string') console.warn('[inventário] login pelo navegador:', error);
+  }
+}
+
 async function onGoogle(event, errorEl) {
   errorEl.textContent = '';
+  if (isDesktopApp()) { await desktopGoogleLogin(errorEl); return; }
   await busy(event.currentTarget, async () => {
     const { A, auth } = state.fb;
     try {
@@ -1556,8 +1591,11 @@ function bindStaticUi() {
 //  Aplicativo instalável (PWA)
 // =====================================================================
 let installPrompt = null;
+const EXE_URL = 'https://github.com/juancerqueiramiranda/inventorymediterraneo/releases/latest/download/Inventario-Mediterraneo-Setup.exe';
+const isWindows = () => /Windows/i.test(navigator.userAgent);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-if (isStandalone()) for (const btn of $$('[data-install]')) btn.classList.add('hidden');
+if (isStandalone() || isDesktopApp()) for (const btn of $$('[data-install]')) btn.classList.add('hidden');
+if (isWindows()) for (const sub of $$('[data-install] .app-download-text > span')) sub.textContent = 'Programa para Windows';
 
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
@@ -1570,6 +1608,7 @@ window.addEventListener('appinstalled', () => {
 });
 for (const btn of $$('[data-install]')) {
   btn.addEventListener('click', async () => {
+    if (isWindows()) { downloadWindowsApp(); return; }
     if (installPrompt) {
       installPrompt.prompt();
       await installPrompt.userChoice;
@@ -1577,6 +1616,26 @@ for (const btn of $$('[data-install]')) {
       return;
     }
     showInstallHelp();
+  });
+}
+
+// No Windows: baixa o instalador (.exe) e explica o aviso do Windows na primeira vez.
+function downloadWindowsApp() {
+  const link = h('a', { href: EXE_URL, download: 'Inventario-Mediterraneo-Setup.exe' });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  openModal({
+    title: 'Baixando o programa',
+    body: h('div', { class: 'install-help' },
+      h('img', { src: 'assets/icon-192.png', alt: '', width: 72, height: 72 }),
+      h('ol', {},
+        h('li', {}, 'Abra o arquivo ', h('strong', {}, 'Inventario-Mediterraneo-Setup.exe'), ' que foi baixado.'),
+        h('li', {}, 'Se aparecer "O Windows protegeu o computador", clique em ', h('strong', {}, 'Mais informações'), ' e depois em ', h('strong', {}, 'Executar assim mesmo'), '. Isso só acontece na primeira vez.'),
+        h('li', {}, 'Siga a instalação. O programa ganha um ícone na área de trabalho e no menu Iniciar.')),
+      h('p', { class: 'muted small' }, 'Não precisa de permissão de administrador. As atualizações do sistema chegam sozinhas no programa.'),
+      h('p', { class: 'small' }, 'O download não começou? ', h('a', { href: EXE_URL }, 'Clique aqui para baixar.'))),
+    actions: [h('button', { type: 'button', class: 'btn btn-primary', onclick: closeModal }, 'Entendi')]
   });
 }
 
