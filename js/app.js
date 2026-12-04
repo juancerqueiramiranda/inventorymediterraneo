@@ -1297,9 +1297,16 @@ function bindStaticUi() {
     if (event.key === 'Escape') for (const menu of $$('details.more[open]')) { menu.open = false; menu.querySelector('summary').focus(); }
   });
   $('#pending-notice').addEventListener('click', () => showSection('usuarios'));
-  // Logo: fora do sistema volta para o login; dentro, leva ao Painel
+  // Logo: sempre volta para a tela de login (dentro do sistema, pede confirmação antes de sair)
   for (const btn of $$('[data-go-login]')) btn.addEventListener('click', goToLogin);
-  $('#brand-home').addEventListener('click', () => { showSection('painel'); $('#main').focus(); });
+  $('#brand-home').addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Voltar para a tela de login',
+      message: 'Você vai sair da sua conta. Para entrar de novo, use seu usuário e senha ou o Google.',
+      confirmLabel: 'Sair e ir para o login'
+    });
+    if (ok) goToLogin();
+  });
   $('#error-retry').addEventListener('click', retryOpen);
   // Atalho: tecla / abre a busca de produtos
   document.addEventListener('keydown', (event) => {
