@@ -7,7 +7,7 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 
 ## O que ele faz
 
-- **Produtos** com código, categoria, grupo, unidade, local, estoque mínimo e observações
+- **Produtos** com código, grupo (tipo: Papelaria, Limpeza…), setor (a quem pertence: Secretaria, Laboratório…), local onde fica guardado, unidade, estoque mínimo e observações
 - **Entradas e saídas** com observação (de onde veio, para onde foi), com bloqueio de saída maior que o estoque
 - **Contagem de estoque** para corrigir a quantidade depois de um inventário físico
 - **Histórico imutável**: toda mudança de quantidade gera um registro que ninguém consegue editar nem apagar
@@ -24,7 +24,7 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 | Nível | Pode |
 |---|---|
 | **Administrador** | Tudo. Libera contas novas, muda níveis, desativa pessoas e vê a auditoria |
-| **Gestor** | Produtos, categorias e grupos, contagem de estoque e exclusões |
+| **Gestor** | Produtos, grupos e setores, contagem de estoque e exclusões |
 | **Operador** | Cadastra e edita produtos, registra entradas e saídas |
 | **Consulta** | Só visualiza o estoque e o histórico |
 | **Aguardando liberação** | Conta nova: não vê nada até um administrador escolher o nível |
@@ -89,7 +89,7 @@ A `apiKey` do Firebase é pública por natureza; quem protege os dados são as r
 ### 6. Primeiro acesso
 1. Abra o site → **Entrar com Google** usando `juancerqueiramiranda@gmail.com` e escolha seu `nome.cmed`.
    Ou **Criar conta** com usuário, esse e-mail e senha, e clique no link de confirmação (olhe o spam). A tela continua sozinha.
-3. Você entra como **Administrador**. Crie as categorias e os grupos e cadastre os produtos.
+3. Você entra como **Administrador**. Em **Grupos e setores**, use o botão de sugestões comuns de escola (ou crie os seus) e cadastre os produtos.
 4. Peça para a equipe criar as contas e libere cada pessoa em **Usuários**.
 
 ---
@@ -115,7 +115,7 @@ As atualizações publicadas no GitHub chegam sozinhas no aplicativo instalado.
 
 ## Logo
 
-`assets/logo.svg` e os ícones em `assets/` são um monograma provisório nas cores do sistema. Para usar o logo oficial do colégio, substitua `assets/logo.svg` (e, se quiser, os PNGs `icon-192.png`, `icon-512.png` e `icon-maskable-512.png`, quadrados) mantendo os mesmos nomes. As cores ficam no começo de `css/app.css`.
+`assets/logo.svg` e os ícones em `assets/` são uma caixa de estoque nas cores do sistema. Para usar o logo oficial do colégio, substitua `assets/logo.svg` (e, se quiser, os PNGs `icon-192.png`, `icon-512.png` e `icon-maskable-512.png`, quadrados) mantendo os mesmos nomes. As cores ficam no começo de `css/app.css`.
 
 ## Por que não tem `.env` nem `npm install`
 

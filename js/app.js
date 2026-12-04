@@ -12,7 +12,7 @@ if (window.top !== window.self) {
 
 export const ROLES = {
   admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver a auditoria.' },
-  gestor: { label: 'Gestor', level: 3, desc: 'Produtos, categorias e grupos, ajustes de contagem e exclusões.' },
+  gestor: { label: 'Gestor', level: 3, desc: 'Produtos, grupos e setores, ajustes de contagem e exclusões.' },
   operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos e registra entradas e saídas.' },
   leitor: { label: 'Consulta', level: 1, desc: 'Só visualiza o estoque e o histórico.' },
   pendente: { label: 'Aguardando liberação', level: 0, desc: 'Conta nova. Não vê nada até ser liberada.' }
@@ -573,7 +573,6 @@ function renderShell() {
   const first = myName().split(' ')[0];
   $('#greeting').textContent = `Olá, ${first}`;
   $('#today').textContent = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  renderLegend();
   if (state.level < 4) $('#pending-notice').classList.add('hidden');
 }
 
@@ -624,7 +623,7 @@ function renderDashboard() {
   const lowSorted = [...low].sort((a, b) => ratio(a) - ratio(b)).slice(0, 8);
   clear($('#low-list'), lowSorted.length
     ? lowSorted.map((p) => h('li', {},
-        h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, [catName(p.categoryId), p.location].filter(Boolean).join(' · ') || 'Sem categoria')),
+        h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, [catName(p.categoryId), p.location].filter(Boolean).join(' · ') || 'Sem grupo')),
         tide(p)))
     : h('li', { class: 'empty' }, state.products.length ? 'Tudo acima do estoque mínimo.' : 'Nenhum produto cadastrado ainda.'));
 
@@ -670,8 +669,8 @@ function renderFilters() {
     clear(select, h('option', { value: '' }, allLabel), list.map((c) => h('option', { value: c.id }, c.name)));
     select.value = list.some((c) => c.id === current) ? current : '';
   };
-  fill($('#filter-category'), state.categories, 'Todas as categorias');
-  fill($('#filter-group'), state.groups, 'Todos os grupos');
+  fill($('#filter-category'), state.categories, 'Todos os grupos');
+  fill($('#filter-group'), state.groups, 'Todos os setores');
 }
 
 function filteredProducts() {
@@ -739,8 +738,8 @@ function openProductForm(product = null) {
   const inputs = {
     name: h('input', { type: 'text', required: true, maxlength: 120, value: p.name || '' }),
     code: h('input', { type: 'text', maxlength: 40, value: p.code || '', placeholder: 'Ex.: MED-001' }),
-    category: selectEl({}, [{ value: '', label: 'Sem categoria' }, ...state.categories.map((c) => ({ value: c.id, label: c.name }))], p.categoryId),
-    group: selectEl({}, [{ value: '', label: 'Sem grupo' }, ...state.groups.map((g) => ({ value: g.id, label: g.name }))], p.groupId),
+    category: selectEl({}, [{ value: '', label: 'Sem grupo' }, ...state.categories.map((c) => ({ value: c.id, label: c.name }))], p.categoryId),
+    group: selectEl({}, [{ value: '', label: 'Sem setor' }, ...state.groups.map((g) => ({ value: g.id, label: g.name }))], p.groupId),
     unit: selectEl({}, UNITS.map((u) => ({ value: u, label: u })), p.unit || 'un'),
     quantity: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: editing ? p.quantity : 0, disabled: editing, inputmode: 'numeric' }),
     min: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: p.minQuantity ?? 0, inputmode: 'numeric' }),
@@ -754,13 +753,13 @@ function openProductForm(product = null) {
     h('div', { class: 'span-2' }, field('Nome do produto', inputs.name)),
     field('Código', inputs.code),
     field('Unidade', inputs.unit),
-    field('Categoria', inputs.category),
-    field('Grupo', inputs.group),
+    field('Grupo', inputs.category, 'Tipo do item: Papelaria, Limpeza…'),
+    field('Setor', inputs.group, 'A quem pertence: Secretaria, Laboratório…'),
     field(editing ? 'Quantidade atual' : 'Quantidade inicial', inputs.quantity, editing ? 'Para mudar, use Entrada, Saída ou Contagem.' : null),
     field('Estoque mínimo', inputs.min, 'Abaixo disso o produto aparece em "Precisam de reposição".'),
     h('div', { class: 'span-2' }, field('Onde fica', inputs.location)),
     h('div', { class: 'span-2' }, field('Observações', inputs.notes)),
-    noTaxonomy ? h('p', { class: 'muted small span-2' }, state.level >= 3 ? 'Dica: crie categorias e grupos em "Categorias e grupos" para organizar melhor.' : 'Ainda não há categorias. Um gestor pode criá-las.') : null,
+    noTaxonomy ? h('p', { class: 'muted small span-2' }, state.level >= 3 ? 'Dica: crie grupos e setores em "Grupos e setores" para organizar melhor.' : 'Ainda não há grupos nem setores. Um gestor pode criá-los.') : null,
     h('div', { class: 'span-2' }, errorEl),
     h('div', { class: 'modal-actions span-2' },
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'),
@@ -954,18 +953,21 @@ function renderMovements() {
 }
 
 // =====================================================================
-//  Categorias e grupos
+//  Grupos (coleção categories) e setores (coleção groups)
 // =====================================================================
 function renderTaxonomy() {
   if (state.level < 3) return;
-  renderTaxonomyList('categories', $('#category-list'), 'categoryId', 'categoria');
-  renderTaxonomyList('groups', $('#group-list'), 'groupId', 'grupo');
+  renderTaxonomyList('categories', $('#category-list'), 'categoryId', 'grupo');
+  renderTaxonomyList('groups', $('#group-list'), 'groupId', 'setor');
 }
 
 function renderTaxonomyList(collectionName, listEl, key, noun) {
   const items = state[collectionName];
   if (!items.length) {
-    clear(listEl, h('li', { class: 'empty' }, `Nenhum ${noun} ainda.`));
+    clear(listEl, h('li', { class: 'empty empty-suggest' },
+      h('span', {}, `Nenhum ${noun} ainda.`),
+      h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: (e) => addSuggestions(e, collectionName, noun) },
+        `Adicionar ${noun === 'grupo' ? 'grupos' : 'setores'} comuns de escola`)));
     return;
   }
   clear(listEl, items.map((item) => {
@@ -978,19 +980,41 @@ function renderTaxonomyList(collectionName, listEl, key, noun) {
   }));
 }
 
+const SUGGESTIONS = {
+  categories: ['Papelaria', 'Limpeza', 'Informática', 'Escritório', 'Copa e cozinha', 'Manutenção', 'Material pedagógico', 'Esportes'],
+  groups: ['Secretaria', 'Coordenação', 'Direção', 'Almoxarifado', 'Sala dos professores', 'Laboratório', 'Biblioteca', 'Cantina', 'Manutenção', 'Tecnologia (TI)']
+};
+
+async function addSuggestions(event, collectionName, noun) {
+  const { F, db } = state.fb;
+  await busy(event.currentTarget, async () => {
+    try {
+      const batch = F.writeBatch(db);
+      for (const name of SUGGESTIONS[collectionName]) {
+        batch.set(F.doc(F.collection(db, collectionName)), { name, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+      }
+      batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${noun === 'grupo' ? 'Grupos' : 'Setores'} sugeridos adicionados`, SUGGESTIONS[collectionName].join(', ')));
+      await batch.commit();
+      toast('Pronto. Renomeie ou exclua o que não servir.', 'success');
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
 async function addTaxonomy(event, collectionName, input, noun) {
   event.preventDefault();
   const name = input.value.trim().slice(0, 60);
   if (!name) return;
   if (state[collectionName].some((c) => normalize(c.name) === normalize(name))) {
-    toast(`Já existe ${noun === 'categoria' ? 'uma categoria' : 'um grupo'} com esse nome.`, 'error');
+    toast(`Já existe um ${noun} com esse nome.`, 'error');
     return;
   }
   const { F, db } = state.fb;
   try {
     const batch = F.writeBatch(db);
     batch.set(F.doc(F.collection(db, collectionName)), { name, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
-    batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} criada`.replace('Grupo criada', 'Grupo criado'), name));
+    batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} criado`, name));
     await batch.commit();
     input.value = '';
     input.focus();
@@ -1010,7 +1034,7 @@ function renameTaxonomy(collectionName, item, noun) {
     try {
       const batch = F.writeBatch(db);
       batch.update(F.doc(db, collectionName, item.id), { name, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
-      batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} renomead${noun === 'grupo' ? 'o' : 'a'}`, `${item.name} → ${name}`));
+      batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} renomeado`, `${item.name} → ${name}`));
       await batch.commit();
       closeModal();
     } catch (error) {
@@ -1026,7 +1050,7 @@ function renameTaxonomy(collectionName, item, noun) {
 
 async function deleteTaxonomy(collectionName, item, used, noun) {
   if (used) {
-    toast(`"${item.name}" ainda tem ${used} ${used === 1 ? 'produto' : 'produtos'}. Mude esses produtos para outr${noun === 'grupo' ? 'o grupo' : 'a categoria'} antes de excluir.`, 'error');
+    toast(`"${item.name}" ainda tem ${used} ${used === 1 ? 'produto' : 'produtos'}. Mude esses produtos para outro ${noun} antes de excluir.`, 'error');
     return;
   }
   const ok = await confirmDialog({ title: `Excluir ${noun}`, message: `Excluir "${item.name}"?`, confirmLabel: 'Excluir', danger: true });
@@ -1035,7 +1059,7 @@ async function deleteTaxonomy(collectionName, item, used, noun) {
   try {
     const batch = F.writeBatch(db);
     batch.delete(F.doc(db, collectionName, item.id));
-    batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} excluíd${noun === 'grupo' ? 'o' : 'a'}`, item.name));
+    batch.set(F.doc(F.collection(db, 'audit')), auditEntry(`${capital(noun)} excluído`, item.name));
     await batch.commit();
   } catch (error) {
     reportError(error);
@@ -1047,12 +1071,6 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // =====================================================================
 //  Usuários (somente admin)
 // =====================================================================
-function renderLegend() {
-  clear($('#roles-legend'), ['admin', 'gestor', 'operador', 'leitor'].map((key) => h('div', {},
-    h('dt', {}, h('span', { class: `role-chip role-${key}` }, ROLES[key].label)),
-    h('dd', {}, ROLES[key].desc))));
-}
-
 function renderPendingBadge() {
   const pending = state.users.filter((u) => u.role === 'pendente' && u.active).length;
   const badge = $('#pending-badge');
@@ -1078,6 +1096,7 @@ function renderUsers() {
     const locked = isMe || isAdminEmail(u.email);
     const roleSelect = selectEl({ 'aria-label': `Nível de acesso de ${u.name}`, disabled: locked },
       Object.entries(ROLES).map(([value, r]) => ({ value, label: r.label })), u.role);
+    for (const option of roleSelect.options) option.title = ROLES[option.value]?.desc || '';
     roleSelect.addEventListener('change', () => changeUser(u, { role: roleSelect.value }, `Nível de ${u.name}: ${ROLES[u.role]?.label} → ${ROLES[roleSelect.value].label}`, roleSelect));
     const statusBtn = h('button', {
       type: 'button', class: `btn btn-sm ${u.active ? 'btn-ghost' : 'btn-primary'}`, disabled: locked,
@@ -1184,7 +1203,7 @@ async function onChangePassword(event) {
 //  Exportação
 // =====================================================================
 function exportProducts() {
-  const rows = [['Produto', 'Código', 'Categoria', 'Grupo', 'Local', 'Quantidade', 'Unidade', 'Mínimo', 'Situação', 'Observações']];
+  const rows = [['Produto', 'Código', 'Grupo', 'Setor', 'Local', 'Quantidade', 'Unidade', 'Mínimo', 'Situação', 'Observações']];
   for (const p of filteredProducts()) {
     const status = stockStatus(p);
     rows.push([p.name, p.code, catName(p.categoryId), groupName(p.groupId), p.location, p.quantity, p.unit || 'un', p.minQuantity,
@@ -1286,8 +1305,8 @@ function bindStaticUi() {
   $('#filter-movement-type').addEventListener('change', renderMovements);
   $('#export-products').addEventListener('click', exportProducts);
   $('#export-movements').addEventListener('click', exportMovements);
-  $('#form-category').addEventListener('submit', (e) => addTaxonomy(e, 'categories', $('#category-name'), 'categoria'));
-  $('#form-group').addEventListener('submit', (e) => addTaxonomy(e, 'groups', $('#group-name'), 'grupo'));
+  $('#form-category').addEventListener('submit', (e) => addTaxonomy(e, 'categories', $('#category-name'), 'grupo'));
+  $('#form-group').addEventListener('submit', (e) => addTaxonomy(e, 'groups', $('#group-name'), 'setor'));
   $('#form-profile').addEventListener('submit', onSaveProfile);
   $('#form-password').addEventListener('submit', onChangePassword);
 }

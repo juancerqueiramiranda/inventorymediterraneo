@@ -268,7 +268,7 @@
         <button type="button" class="nav-item" data-section="painel" data-min="1">Painel</button>
         <button type="button" class="nav-item" data-section="produtos" data-min="1">Produtos</button>
         <button type="button" class="nav-item" data-section="movimentos" data-min="1">Movimentações</button>
-        <button type="button" class="nav-item" data-section="cadastros" data-min="3">Categorias e grupos</button>
+        <button type="button" class="nav-item" data-section="cadastros" data-min="3">Grupos e setores</button>
         <button type="button" class="nav-item" data-section="usuarios" data-min="4">Usuários <span class="nav-badge hidden" id="pending-badge"></span></button>
         <button type="button" class="nav-item" data-section="auditoria" data-min="4">Auditoria</button>
         <button type="button" class="nav-item" data-section="perfil" data-min="1">Minha conta</button>
@@ -318,8 +318,8 @@
         </header>
         <div class="toolbar">
           <input type="search" id="product-search" placeholder="Buscar por nome, código ou local  ( / )" aria-label="Buscar produtos (atalho: tecla /)" maxlength="80" />
-          <select id="filter-category" aria-label="Filtrar por categoria"></select>
-          <select id="filter-group" aria-label="Filtrar por grupo"></select>
+          <select id="filter-category" aria-label="Filtrar por grupo"></select>
+          <select id="filter-group" aria-label="Filtrar por setor"></select>
           <label class="check"><input type="checkbox" id="filter-low" /><span>Só estoque baixo</span></label>
         </div>
         <p class="result-count muted" id="product-count" aria-live="polite"></p>
@@ -328,8 +328,8 @@
             <thead>
               <tr>
                 <th scope="col">Produto</th>
-                <th scope="col" class="hide-sm">Categoria</th>
                 <th scope="col" class="hide-sm">Grupo</th>
+                <th scope="col" class="hide-sm">Setor</th>
                 <th scope="col" class="hide-sm">Local</th>
                 <th scope="col" class="col-qty">Estoque</th>
                 <th scope="col" class="col-actions"><span class="sr-only">Ações</span></th>
@@ -377,25 +377,25 @@
         </div>
       </section>
 
-      <!-- Categorias e grupos -->
+      <!-- Grupos e setores -->
       <section class="section hidden" id="sec-cadastros">
         <header class="section-head">
-          <h1>Categorias e grupos</h1>
+          <h1>Grupos e setores</h1>
         </header>
-        <p class="muted lead">Categoria diz o que o item é (canetas, papel, limpeza). Grupo diz a que área ele pertence (secretaria, laboratório, cantina).</p>
+        <p class="muted lead"><strong>Grupo</strong> é o tipo do item (Papelaria, Limpeza, Informática). <strong>Setor</strong> é a quem ele pertence ou quem usa (Secretaria, Laboratório, Cantina). Onde o item fica guardado vai no campo <strong>Local</strong> de cada produto.</p>
         <div class="split">
           <article class="panel">
-            <h2>Categorias</h2>
+            <h2>Grupos</h2>
             <form class="inline-form" id="form-category">
-              <input type="text" id="category-name" placeholder="Nova categoria" maxlength="60" aria-label="Nome da nova categoria" required />
+              <input type="text" id="category-name" placeholder="Novo grupo (ex.: Papelaria)" maxlength="60" aria-label="Nome do novo grupo" required />
               <button type="submit" class="btn btn-primary">Adicionar</button>
             </form>
             <ul class="list editable" id="category-list"></ul>
           </article>
           <article class="panel">
-            <h2>Grupos</h2>
+            <h2>Setores</h2>
             <form class="inline-form" id="form-group">
-              <input type="text" id="group-name" placeholder="Novo grupo" maxlength="60" aria-label="Nome do novo grupo" required />
+              <input type="text" id="group-name" placeholder="Novo setor (ex.: Secretaria)" maxlength="60" aria-label="Nome do novo setor" required />
               <button type="submit" class="btn btn-primary">Adicionar</button>
             </form>
             <ul class="list editable" id="group-list"></ul>
@@ -408,7 +408,6 @@
         <header class="section-head">
           <h1>Usuários</h1>
         </header>
-        <dl class="roles-legend" id="roles-legend"></dl>
         <div class="table-wrap">
           <table class="table">
             <thead>
