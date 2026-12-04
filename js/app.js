@@ -2,7 +2,7 @@ import { ADMIN_EMAILS, IDLE_MINUTES, ORG_NAME } from './config.js';
 import { initFirebase, isConfigured } from './firebase.js';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
-  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl
+  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar
 } from './ui.js';
 
 // Impede que o sistema seja aberto dentro de outro site (clickjacking).
@@ -1354,7 +1354,10 @@ function setDay(key, iso) {
   const bar = $(`[data-date-filter="${key === 'audit' ? 'audit' : 'movement'}"]`);
   if (state.dayUnsub[key]) state.dayUnsub[key]();
   state.dayUnsub[key] = null;
-  bar.querySelector('input[type=date]').value = iso || '';
+  bar.querySelector('input[type=hidden]').value = iso || '';
+  const btn = bar.querySelector('.date-btn');
+  btn.querySelector('.date-btn-label').textContent = iso ? fmtDay(iso) : 'Escolher data';
+  btn.classList.toggle('has-value', Boolean(iso));
   bar.querySelector('[data-clear]').classList.toggle('hidden', !iso);
   if (!iso) {
     state.day[key] = null;
@@ -1377,9 +1380,12 @@ function setDay(key, iso) {
 
 function bindDateFilter(barKey, key) {
   const bar = $(`[data-date-filter="${barKey}"]`);
-  const input = bar.querySelector('input[type=date]');
-  input.max = isoDay(new Date());
-  input.addEventListener('change', () => setDay(key, input.value));
+  const input = bar.querySelector('input[type=hidden]');
+  const btn = bar.querySelector('.date-btn');
+  btn.addEventListener('click', () => {
+    if (btn.getAttribute('aria-expanded') === 'true') { closeCalendar(); return; }
+    openCalendar(btn, { value: input.value, max: isoDay(new Date()), onPick: (iso) => setDay(key, iso) });
+  });
   bar.querySelector('[data-today]').addEventListener('click', () => setDay(key, isoDay(new Date())));
   bar.querySelector('[data-clear]').addEventListener('click', () => setDay(key, ''));
   for (const btn of bar.querySelectorAll('.day-step')) {
