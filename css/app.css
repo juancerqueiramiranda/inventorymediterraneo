@@ -430,3 +430,27 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
 .divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.1rem 0; color: var(--ink-2); font-size: 0.85rem; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .who-user { font-weight: 400; font-size: 0.82rem; color: #93b3d3; margin-top: -0.25rem; }
+
+/* ---------- Baixar o App ---------- */
+.app-download {
+  display: flex; align-items: center; gap: 0.85rem; width: 100%; margin-top: 1.75rem;
+  padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--paper); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.app-download:hover { border-color: var(--aegean); box-shadow: 0 6px 18px rgba(14, 42, 71, 0.1); }
+.app-download img { border-radius: 10px; flex: none; }
+.app-download-text { display: flex; flex-direction: column; line-height: 1.25; flex: 1; }
+.app-download-text strong { font-size: 0.98rem; }
+.app-download-text span { font-size: 0.8rem; color: var(--ink-2); }
+.app-download-arrow { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--aegean); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.app-download-dark { margin: 0 0 0.75rem; background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.15); color: #fff; padding: 0.55rem 0.7rem; }
+.app-download-dark:hover { border-color: var(--sun); background: rgba(255,255,255,0.1); box-shadow: none; }
+.app-download-dark img { width: 32px; height: 32px; border-radius: 8px; }
+.app-download-dark .app-download-text span { color: #93b3d3; }
+.app-download-dark .app-download-arrow { stroke: var(--sun); }
+.install-help { display: flex; gap: 1.25rem; align-items: flex-start; flex-wrap: wrap; }
+.install-help img { border-radius: 16px; flex: none; }
+.install-help ol { flex: 1; min-width: 220px; margin: 0 0 0.75rem; padding-left: 1.2rem; }
+.install-help li { margin-bottom: 0.4rem; }
+.install-help p { flex-basis: 100%; }

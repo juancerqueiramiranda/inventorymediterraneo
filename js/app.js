@@ -53,7 +53,7 @@ if (!isConfigured) {
     showView('setup');
     clear($('#view-setup .gate-card'),
       h('h1', {}, 'Não foi possível abrir o sistema'),
-      h('p', {}, 'Verifique a conexão com a internet e recarregue a página. Se continuar, confira as chaves em js/config.js.'),
+      h('p', {}, 'Verifique a conexão com a internet e recarregue a página. Se continuar, fale com o administrador do sistema.'),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => location.reload() }, 'Recarregar'));
   });
 }
@@ -431,18 +431,17 @@ function friendlyError(error) {
     'auth/network-request-failed': 'Sem conexão com a internet.',
     'auth/user-disabled': 'Esta conta foi bloqueada.',
     'auth/requires-recent-login': 'Por segurança, saia e entre de novo antes de fazer isso.',
-    'auth/unauthorized-continue-uri': 'O endereço do site não está autorizado no Firebase (veja o README).',
-    'auth/unauthorized-domain': 'Este endereço não está autorizado no Firebase. Adicione o domínio em Authentication > Configurações > Domínios autorizados.',
-    'auth/operation-not-allowed': 'Esse tipo de login não está ativado no Firebase (Authentication > Método de login).',
     'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Permita pop-ups para este site e tente de novo.',
     'auth/account-exists-with-different-credential': 'Já existe uma conta com esse e-mail. Entre com usuário e senha.',
-    'auth/internal-error': 'Falha ao falar com o Firebase. Recarregue a página e tente de novo.',
+
     'permission-denied': 'Você não tem permissão para fazer isso.',
     'unavailable': 'Sem conexão com o servidor. Tente de novo em instantes.'
   };
   if (error && map[error.code]) return map[error.code];
   if (error && error.userMessage) return error.userMessage;
-  return 'Algo deu errado. Tente de novo.';
+  // Erros de configuração não vão para a tela (o site é público): só para o console.
+  if (error && error.code) console.warn('[inventário]', error.code, error.message);
+  return 'Não foi possível concluir agora. Tente de novo em instantes ou fale com o administrador do sistema.';
 }
 
 // =====================================================================
@@ -1235,23 +1234,47 @@ function bindStaticUi() {
 //  Aplicativo instalável (PWA)
 // =====================================================================
 let installPrompt = null;
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+if (isStandalone()) for (const btn of $$('[data-install]')) btn.classList.add('hidden');
+
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
   installPrompt = event;
-  for (const btn of $$('[data-install]')) btn.classList.remove('hidden');
 });
 window.addEventListener('appinstalled', () => {
   installPrompt = null;
   for (const btn of $$('[data-install]')) btn.classList.add('hidden');
-  toast('Aplicativo instalado. Ele aparece no menu Iniciar e na área de trabalho.', 'success');
+  toast('App instalado. Ele aparece no menu Iniciar e na área de trabalho.', 'success');
 });
 for (const btn of $$('[data-install]')) {
   btn.addEventListener('click', async () => {
-    if (!installPrompt) return;
-    installPrompt.prompt();
-    await installPrompt.userChoice;
-    installPrompt = null;
-    for (const b of $$('[data-install]')) b.classList.add('hidden');
+    if (installPrompt) {
+      installPrompt.prompt();
+      await installPrompt.userChoice;
+      installPrompt = null;
+      return;
+    }
+    showInstallHelp();
+  });
+}
+
+// Quando o navegador não oferece a instalação direta, mostra como fazer.
+function showInstallHelp() {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const steps = ios
+    ? ['Abra este site no Safari.', 'Toque em Compartilhar (o quadrado com a seta para cima).', 'Escolha "Adicionar à Tela de Início".']
+    : android
+      ? ['Abra este site no Chrome.', 'Toque no menu ⋮ no canto de cima.', 'Escolha "Instalar app" ou "Adicionar à tela inicial".']
+      : ['Abra este site no Chrome ou no Edge.', 'Clique no ícone de instalar no fim da barra de endereço (um monitor com uma seta).', 'Confirme em "Instalar". O app vai para o menu Iniciar e para a área de trabalho.'];
+  openModal({
+    title: 'Baixar o App',
+    body: h('div', { class: 'install-help' },
+      h('img', { src: 'assets/icon-192.png', alt: '', width: 72, height: 72 }),
+      h('ol', {}, steps.map((step) => h('li', {}, step))),
+      h('p', { class: 'muted small' }, 'Não precisa de permissão de administrador. As atualizações chegam sozinhas.')),
+    actions: [h('button', { type: 'button', class: 'btn btn-primary', onclick: closeModal }, 'Entendi')]
   });
 }
 

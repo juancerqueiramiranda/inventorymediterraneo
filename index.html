@@ -27,9 +27,8 @@
   <main class="view gate hidden" id="view-setup">
     <section class="gate-card">
       <img class="gate-logo" src="assets/logo.svg" alt="Colégio Mediterrâneo" width="56" height="56" />
-      <h1>Falta conectar o banco de dados</h1>
-      <p>O sistema já está publicado, mas ainda não sabe onde guardar os dados. Siga o passo a passo do arquivo <strong>README.md</strong> (uns 10 minutos) e cole as chaves do Firebase em <code>js/config.js</code>.</p>
-      <p class="muted">Depois disso, esta tela vira a tela de login.</p>
+      <h1>Inventário em manutenção</h1>
+      <p>O sistema está sendo configurado. Volte em alguns minutos ou fale com o administrador.</p>
     </section>
   </main>
 
@@ -139,7 +138,11 @@
         </div>
       </div>
 
-      <button type="button" class="install-btn hidden" data-install>Instalar como aplicativo</button>
+      <button type="button" class="app-download" data-install>
+        <img src="assets/icon-192.png" alt="" width="40" height="40" />
+        <span class="app-download-text"><strong>Baixar o App</strong><span>Para computador e celular</span></span>
+        <svg class="app-download-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+      </button>
     </section>
   </main>
 
@@ -222,7 +225,11 @@
       </nav>
       <div class="sidebar-foot">
         <p class="who"><span id="who-name"></span><span class="who-user" id="who-user"></span><span class="role-chip" id="who-role"></span></p>
-        <button type="button" class="install-btn hidden" data-install>Instalar aplicativo</button>
+        <button type="button" class="app-download app-download-dark" data-install>
+        <img src="assets/icon-192.png" alt="" width="40" height="40" />
+        <span class="app-download-text"><strong>Baixar o App</strong><span>Para computador e celular</span></span>
+        <svg class="app-download-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+      </button>
         <button type="button" class="btn btn-quiet" data-signout>Sair</button>
       </div>
     </aside>
