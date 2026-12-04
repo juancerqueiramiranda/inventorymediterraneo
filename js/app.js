@@ -195,6 +195,9 @@ async function handleAuth(user) {
 
   if (!user.emailVerified) {
     $('#verify-email').textContent = user.email;
+    if (!$('#verify-status').classList.contains('ok')) {
+      setVerifyStatus('Sua conta ainda não foi confirmada. Procure o e-mail de confirmação ou clique em "Reenviar e-mail".');
+    }
     showView('verify');
     startVerifyPolling();
     return;
@@ -385,6 +388,45 @@ function stopVerifyPolling() {
   state.verifyTimer = null;
 }
 
+// ---------- Envio dos e-mails (confirmação e nova senha) ----------
+// Tenta com o link de volta para o site; se o Firebase recusar esse endereço
+// (domínio não autorizado), envia de novo sem ele, usando a página padrão do Firebase.
+const CONTINUE_URL_ERRORS = ['auth/unauthorized-continue-uri', 'auth/invalid-continue-uri', 'auth/missing-continue-uri', 'auth/unauthorized-domain'];
+
+async function sendWithFallback(send) {
+  try {
+    await send(actionSettings());
+  } catch (error) {
+    if (!CONTINUE_URL_ERRORS.includes(error.code)) throw error;
+    console.warn('[inventário] link de retorno recusado, enviando sem ele:', error.code);
+    await send(undefined);
+  }
+}
+
+function setVerifyStatus(text, tone = '') {
+  const el = $('#verify-status');
+  el.textContent = text;
+  el.className = `verify-status ${tone}`;
+}
+
+async function sendVerificationEmail(user) {
+  const { A } = state.fb;
+  try {
+    await sendWithFallback((settings) => A.sendEmailVerification(user, settings));
+    const hora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(new Date());
+    setVerifyStatus(`E-mail enviado às ${hora}. Pode levar alguns minutos para chegar. Esta tela continua sozinha quando o e-mail for confirmado.`, 'ok');
+    lockResend(60);
+    return true;
+  } catch (error) {
+    console.warn('[inventário] falha ao enviar confirmação:', error.code, error.message);
+    unlockResend();
+    setVerifyStatus(error.code === 'auth/too-many-requests'
+      ? 'Foram muitos envios seguidos. Espere alguns minutos e clique em "Reenviar e-mail".'
+      : 'Não conseguimos enviar o e-mail agora. Clique em "Reenviar e-mail". Se continuar, fale com o administrador.', 'bad');
+    return false;
+  }
+}
+
 function actionSettings() {
   return { url: location.origin + location.pathname, handleCodeInApp: false };
 }
@@ -447,10 +489,11 @@ async function onRegister(event) {
       // O usuário é reservado assim que o e-mail for confirmado (as regras exigem e-mail confirmado).
       savePending(cred.user.uid, { name: name.slice(0, 80), username, sector });
       await A.updateProfile(cred.user, { displayName: name.slice(0, 80) });
-      await A.sendEmailVerification(cred.user, actionSettings());
       $('#form-register').reset();
-      $('#verify-email').textContent = email;
+      $('#verify-email').textContent = cred.user.email;
       showView('verify');
+      setVerifyStatus('Enviando o e-mail de confirmação…');
+      await sendVerificationEmail(cred.user);
     } catch (error) {
       errorEl.textContent = friendlyError(error);
     }
@@ -466,7 +509,7 @@ async function onForgot(event) {
   await busy(event.submitter, async () => {
     try {
       const email = typed.includes('@') ? typed : await emailForUsername(normalizeUsername(typed));
-      if (email) await state.fb.A.sendPasswordResetEmail(state.fb.auth, email, actionSettings());
+      if (email) await sendWithFallback((settings) => state.fb.A.sendPasswordResetEmail(state.fb.auth, email, settings));
     } catch (error) {
       if (!['auth/user-not-found', 'auth/invalid-email'].includes(error.code)) {
         $('#forgot-error').textContent = friendlyError(error);
@@ -499,34 +542,47 @@ async function onGoogle(event, errorEl) {
   });
 }
 
-let resendLockedUntil = 0;
-async function onResendVerification(event) {
-  const button = event.currentTarget;
-  if (Date.now() < resendLockedUntil) return;
-  await busy(button, async () => {
-    try {
-      await state.fb.A.sendEmailVerification(state.fb.auth.currentUser, actionSettings());
-      toast('E-mail reenviado.', 'success');
-      resendLockedUntil = Date.now() + 60000;
-      let left = 60;
-      button.disabled = true;
-      const tick = setInterval(() => {
-        left -= 1;
-        button.textContent = `Reenviar em ${left}s`;
-        if (left <= 0) {
-          clearInterval(tick);
-          button.disabled = false;
-          button.textContent = 'Reenviar e-mail';
-        }
-      }, 1000);
-    } catch (error) {
-      reportError(error);
+let resendTimer = null;
+function unlockResend() {
+  clearInterval(resendTimer);
+  resendTimer = null;
+  const button = $('#verify-resend');
+  button.disabled = false;
+  button.textContent = 'Reenviar e-mail';
+}
+
+function lockResend(seconds) {
+  const button = $('#verify-resend');
+  clearInterval(resendTimer);
+  let left = seconds;
+  button.disabled = true;
+  button.textContent = `Reenviar em ${left}s`;
+  resendTimer = setInterval(() => {
+    left -= 1;
+    button.textContent = `Reenviar em ${left}s`;
+    if (left <= 0) {
+      clearInterval(resendTimer);
+      button.disabled = false;
+      button.textContent = 'Reenviar e-mail';
     }
+  }, 1000);
+}
+
+async function onResendVerification(event) {
+  const user = state.fb.auth.currentUser;
+  if (!user) return;
+  await busy(event.currentTarget, async () => {
+    setVerifyStatus('Enviando…');
+    if (await sendVerificationEmail(user)) toast('E-mail reenviado.', 'success');
   });
+  // busy() reativa o botão; se o envio deu certo, a contagem volta a travá-lo
+  if (resendTimer && $('#verify-status').classList.contains('ok')) lockResend(60);
 }
 
 async function signOutNow(message) {
   stopListeners();
+  unlockResend();
+  setVerifyStatus('');
   closeModal();
   if (state.fb) await state.fb.A.signOut(state.fb.auth);
   if (message) toast(message);

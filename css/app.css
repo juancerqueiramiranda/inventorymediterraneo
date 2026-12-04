@@ -486,3 +486,13 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
 .lockup-text { display: flex; flex-direction: column; }
 .lockup-text .lockup-pre, .lockup-text .gate-brand-name { display: block; }
 .brand .logo-link { border-radius: 9px; }
+
+/* ---------- Confirmação de e-mail ---------- */
+.verify-status { font-size: 0.92rem; color: var(--ink-2); padding: 0.6rem 0.8rem; border-radius: var(--r-sm); background: var(--mist); }
+.verify-status:empty { display: none; }
+.verify-status.ok { background: var(--sea-soft); color: #1f6b52; }
+.verify-status.bad { background: var(--coral-soft); color: #a8352e; font-weight: 600; }
+.verify-help { text-align: left; font-size: 0.88rem; color: var(--ink-2); background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-md); padding: 0.8rem 1rem; margin-top: 1rem; }
+.verify-help p { margin: 0 0 0.35rem; color: var(--ink); }
+.verify-help ul { margin: 0; padding-left: 1.1rem; }
+.verify-help li { margin-bottom: 0.25rem; word-break: break-word; }

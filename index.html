@@ -176,9 +176,16 @@
         <svg viewBox="0 0 48 48"><rect x="6" y="11" width="36" height="26" rx="3" /><path d="M7 13l17 13 17-13" /></svg>
       </div>
       <h1>Confirme seu e-mail</h1>
-      <p>Enviamos um link para <strong id="verify-email"></strong>. Abra o e-mail e clique no link.</p>
-      <p class="muted" id="verify-status">Esta tela continua sozinha assim que o e-mail for confirmado.</p>
-      <p class="muted small">Não chegou? Olhe a caixa de spam ou lixo eletrônico.</p>
+      <p>O link de confirmação vai para <strong id="verify-email"></strong>. Abra o e-mail e clique no link.</p>
+      <p class="verify-status" id="verify-status" role="status" aria-live="polite"></p>
+      <div class="verify-help">
+        <p><strong>Não chegou?</strong></p>
+        <ul>
+          <li>Olhe as pastas <strong>Spam</strong>, <strong>Lixo eletrônico</strong> e, no Gmail, <strong>Promoções</strong>.</li>
+          <li>Procure pelo remetente <strong>noreply@inventory-mediterraneo.firebaseapp.com</strong>.</li>
+          <li>Confira se o e-mail acima está escrito certo. Se não estiver, clique em "Usar outra conta" e cadastre de novo.</li>
+        </ul>
+      </div>
       <div class="stack">
         <button type="button" class="btn btn-primary" id="verify-check">Já confirmei</button>
         <button type="button" class="btn btn-ghost" id="verify-resend">Reenviar e-mail</button>
