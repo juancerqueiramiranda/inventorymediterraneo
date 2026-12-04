@@ -150,6 +150,31 @@ async function emailForUsername(username) {
   }
 }
 
+const hasPassword = (user) => Boolean(user?.providerData?.some((p) => p.providerId === 'password'));
+
+// Liga uma senha à conta que entrou pelo Google (assim ela também entra com nome.cmed + senha).
+async function addPasswordToAccount(user, password) {
+  const { A } = state.fb;
+  try {
+    await A.linkWithCredential(user, A.EmailAuthProvider.credential(user.email, password));
+  } catch (error) {
+    if (error.code === 'auth/provider-already-linked') return;
+    if (error.code === 'auth/requires-recent-login') {
+      throw Object.assign(new Error('relogin'), { userMessage: 'Por segurança, saia e entre de novo com o Google antes de criar a senha.' });
+    }
+    throw error;
+  }
+}
+
+function readNewPassword(prefix, errorEl) {
+  const password = $(`#${prefix}-password`).value;
+  const password2 = $(`#${prefix}-password2`).value;
+  const problem = passwordProblem(password);
+  if (problem) { errorEl.textContent = problem; return null; }
+  if (password !== password2) { errorEl.textContent = 'As duas senhas estão diferentes.'; return null; }
+  return password;
+}
+
 const pendingKey = (uid) => `inv_cadastro_${uid}`;
 function savePending(uid, data) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(data)); } catch { /* sem armazenamento */ } }
 function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch { return null; } }
@@ -179,6 +204,10 @@ async function handleAuth(user) {
   const hasProfile = await ensureProfile(user);
   if (!hasProfile) {
     showUsernameView(user);
+    return;
+  }
+  if (!hasPassword(user)) {
+    await showCreatePasswordView(user);
     return;
   }
   const { F, db } = state.fb;
@@ -226,12 +255,48 @@ async function createProfile(user, name, username, sector) {
   clearPending(user.uid);
 }
 
+async function showCreatePasswordView(user) {
+  const { F, db } = state.fb;
+  const snap = await F.getDoc(F.doc(db, 'users', user.uid));
+  const username = snap.exists() ? snap.data().username : '';
+  $('#pw-user-label').textContent = username || 'nome.cmed';
+  $('#cp-username').value = username || user.email;
+  $('#form-create-password').reset();
+  $('#cp-username').value = username || user.email;
+  $('#create-password-error').textContent = '';
+  showView('password');
+  $('#cp-password').focus();
+}
+
+async function onCreatePassword(event) {
+  event.preventDefault();
+  const errorEl = $('#create-password-error');
+  errorEl.textContent = '';
+  const password = readNewPassword('cp', errorEl);
+  if (!password) return;
+  const user = state.fb.auth.currentUser;
+  await busy(event.submitter, async () => {
+    try {
+      await addPasswordToAccount(user, password);
+      await user.reload();
+      toast('Senha criada. Agora você também entra com seu usuário.', 'success');
+      await handleAuth(state.fb.auth.currentUser).catch((error) => showError(error));
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
 function showUsernameView(user) {
   const pending = readPending(user.uid);
   $('#un-name').value = pending?.name || user.displayName || '';
   $('#un-user').value = pending?.username || suggestUsername(user);
   $('#un-email').value = user.email;
   $('#un-sector').value = pending?.sector || '';
+  const needsPassword = !hasPassword(user);
+  $('#un-pass-block').classList.toggle('hidden', !needsPassword);
+  $('#un-password').value = '';
+  $('#un-password2').value = '';
   $('#username-error').textContent = state.usernameError || '';
   state.usernameError = '';
   showView('username');
@@ -250,8 +315,16 @@ async function onChooseUsername(event) {
   const problem = usernameProblem(username);
   if (problem) { errorEl.textContent = problem; return; }
   if (!sector) { errorEl.textContent = 'Escolha o seu setor.'; return; }
+  const needsPassword = !hasPassword(user);
+  let password = null;
+  if (needsPassword) {
+    password = readNewPassword('un', errorEl);
+    if (!password) return;
+  }
   await busy(event.submitter, async () => {
     try {
+      if (await usernameTaken(username)) { errorEl.textContent = `O usuário ${username} já está em uso. Escolha outro.`; return; }
+      if (needsPassword) { await addPasswordToAccount(user, password); await user.reload(); }
       await createProfile(user, name, username, sector);
       await handleAuth(user).catch((error) => showError(error));
     } catch (error) {
@@ -1181,7 +1254,7 @@ async function onChangePassword(event) {
   if (problem) { errorEl.textContent = problem; return; }
   const { A } = state.fb;
   if (!state.user.providerData?.some((p) => p.providerId === 'password')) {
-    errorEl.textContent = 'Sua conta entra pelo Google, então a senha é a da sua conta Google.';
+    errorEl.textContent = 'Sua conta ainda não tem senha. Saia e entre de novo para criar uma.';
     return;
   }
   await busy(event.submitter, async () => {
@@ -1253,6 +1326,7 @@ function bindStaticUi() {
   $('#form-register').addEventListener('submit', onRegister);
   $('#form-forgot').addEventListener('submit', onForgot);
   $('#form-username').addEventListener('submit', onChooseUsername);
+  $('#form-create-password').addEventListener('submit', onCreatePassword);
   $('#login-google').addEventListener('click', (e) => onGoogle(e, $('#login-error')));
   $('#register-google').addEventListener('click', (e) => onGoogle(e, $('#register-error')));
   for (const id of ['#reg-user', '#un-user']) {

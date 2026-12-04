@@ -225,12 +225,52 @@
           <span class="field-label">E-mail</span>
           <input type="email" id="un-email" disabled />
         </label>
+        <div id="un-pass-block" class="hidden">
+          <label class="field">
+            <span class="field-label">Crie uma senha</span>
+            <span class="pass-wrap">
+              <input type="password" id="un-password" autocomplete="new-password" minlength="8" maxlength="128" />
+              <button type="button" class="pass-toggle" data-target="un-password" aria-label="Mostrar senha">Mostrar</button>
+            </span>
+            <span class="field-hint">Para entrar também com o seu usuário. Pelo menos 8 caracteres, com letras e números.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Repita a senha</span>
+            <input type="password" id="un-password2" autocomplete="new-password" maxlength="128" />
+          </label>
+        </div>
         <p class="form-error" id="username-error" role="alert"></p>
         <button class="btn btn-primary btn-block" type="submit">Concluir cadastro</button>
       </form>
       <div class="auth-links">
         <button type="button" class="link" data-signout>Usar outra conta</button>
       </div>
+    </section>
+  </main>
+
+  <!-- Criar senha (contas que entraram só com Google) -->
+  <main class="view gate hidden" id="view-password">
+    <section class="gate-card">
+      <button type="button" class="logo-link gate-logo" data-go-login aria-label="Voltar para a tela de login" title="Voltar para a tela de login"><img src="assets/logo.svg" alt="" width="56" height="56" /></button>
+      <h1>Crie sua senha</h1>
+      <p class="muted">Você entrou com o Google. Crie uma senha para também poder entrar com o usuário <strong id="pw-user-label"></strong>.</p>
+      <form id="form-create-password" novalidate>
+        <input type="text" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" id="cp-username" />
+        <label class="field">
+            <span class="field-label">Crie uma senha</span>
+            <span class="pass-wrap">
+              <input type="password" id="cp-password" autocomplete="new-password" minlength="8" maxlength="128" />
+              <button type="button" class="pass-toggle" data-target="cp-password" aria-label="Mostrar senha">Mostrar</button>
+            </span>
+            <span class="field-hint">Para entrar também com o seu usuário. Pelo menos 8 caracteres, com letras e números.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Repita a senha</span>
+            <input type="password" id="cp-password2" autocomplete="new-password" maxlength="128" />
+          </label>
+        <p class="form-error" id="create-password-error" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">Salvar senha e entrar</button>
+      </form>
     </section>
   </main>
 

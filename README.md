@@ -29,7 +29,7 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 | **Consulta** | Só visualiza o estoque e o histórico |
 | **Aguardando liberação** | Conta nova: não vê nada até um administrador escolher o nível |
 
-Todo mundo tem um usuário no padrão **`nome.cmed`** (2 a 20 letras minúsculas ou números antes do ponto, sem repetir). É ele que se digita para entrar; quem digitar só `juan` entra como `juan.cmed`. O e-mail serve para confirmar a identidade e recuperar a senha. Todo cadastro, inclusive pelo Google, exige nome completo, `nome.cmed` e setor; quem entra com Google preenche isso no primeiro acesso, e o servidor recusa perfis incompletos.
+Todo mundo tem um usuário no padrão **`nome.cmed`** (2 a 20 letras minúsculas ou números antes do ponto, sem repetir). É ele que se digita para entrar; quem digitar só `juan` entra como `juan.cmed`. O e-mail serve para confirmar a identidade e recuperar a senha. Todo cadastro, inclusive pelo Google, exige nome completo, `nome.cmed` e setor; quem entra com Google preenche isso no primeiro acesso e também cria uma senha, para poder entrar com `nome.cmed` e senha; o servidor recusa perfis incompletos.
 
 Quem cria conta confirma o e-mail e fica aguardando. O administrador vê um aviso em **Usuários** e escolhe o nível da pessoa; a tela dela libera sozinha.
 
