@@ -6,7 +6,7 @@ import { createDev } from './dev.js';
 export const APP_VERSION = '2026.12.04';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
-  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar
+  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList
 } from './ui.js';
 
 // Impede que o sistema seja aberto dentro de outro site (clickjacking).
@@ -56,6 +56,7 @@ const state = {
 //  Inicialização
 // =====================================================================
 initModal();
+initCustomSelects();
 bindStaticUi();
 registerServiceWorker();
 
