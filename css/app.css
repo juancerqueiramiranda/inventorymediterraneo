@@ -466,3 +466,13 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
 .notice strong { font-weight: 650; }
 .notice-go { font-weight: 600; color: var(--aegean-dark); white-space: nowrap; }
 .list .empty-suggest { flex-direction: column; align-items: flex-start; gap: 0.6rem; }
+
+/* ---------- Marca na tela de login ---------- */
+.lockup { display: flex; align-items: center; gap: 1.1rem; }
+.gate-brand .lockup img { margin: 0; border-radius: 20px; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); flex: none; }
+.lockup-pre { margin: 0 0 0.1rem; font-size: clamp(1rem, 1.6vw, 1.35rem); color: #a9c6e3; letter-spacing: 0.01em; }
+.gate-brand .gate-brand-sub { margin-top: 1.1rem; }
+@media (max-width: 860px) {
+  .gate-brand .lockup img { width: 56px; height: 56px; border-radius: 13px; }
+  .lockup { gap: 0.8rem; }
+}

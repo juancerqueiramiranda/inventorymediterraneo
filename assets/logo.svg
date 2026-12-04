@@ -8,4 +8,5 @@
   <polygon points="20.76,17.62 25.24,15.38 43.24,24.38 38.76,26.62" fill="#e0a43a"/>
   <polygon points="38.76,26.62 43.24,24.38 43.24,45.38 38.76,47.62" fill="#c98f2a"/>
   <polyline points="14,21 32,30 50,21" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1"/>
+  <polyline points="18,40.5 18,28.5 23,35.5 28,31.5 28,45.5" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
