@@ -476,3 +476,13 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
   .gate-brand .lockup img { width: 56px; height: 56px; border-radius: 13px; }
   .lockup { gap: 0.8rem; }
 }
+
+/* ---------- Logo clicável ---------- */
+.logo-link { display: inline-flex; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 12px; color: inherit; font: inherit; text-align: left; }
+.logo-link img { transition: transform 0.15s; }
+.logo-link:hover img { transform: scale(1.04); }
+.gate-card .logo-link.gate-logo { margin-bottom: 1rem; }
+.lockup.logo-link { border-radius: 20px; }
+.lockup-text { display: flex; flex-direction: column; }
+.lockup-text .lockup-pre, .lockup-text .gate-brand-name { display: block; }
+.brand .logo-link { border-radius: 9px; }

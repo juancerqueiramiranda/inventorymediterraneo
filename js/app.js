@@ -1230,6 +1230,16 @@ async function busy(button, fn) {
   }
 }
 
+async function goToLogin() {
+  stopVerifyPolling();
+  if (state.fb?.auth.currentUser) {
+    await signOutNow(); // a mudança de sessão já mostra a tela de login
+    return;
+  }
+  showAuthPanel('login');
+  showView('auth');
+}
+
 function showAuthPanel(panel) {
   for (const el of $$('.auth-panel')) el.classList.toggle('hidden', el.id !== `panel-${panel}`);
   for (const el of $$('.form-error, .form-ok', $('#view-auth'))) el.textContent = '';
@@ -1287,6 +1297,9 @@ function bindStaticUi() {
     if (event.key === 'Escape') for (const menu of $$('details.more[open]')) { menu.open = false; menu.querySelector('summary').focus(); }
   });
   $('#pending-notice').addEventListener('click', () => showSection('usuarios'));
+  // Logo: fora do sistema volta para o login; dentro, leva ao Painel
+  for (const btn of $$('[data-go-login]')) btn.addEventListener('click', goToLogin);
+  $('#brand-home').addEventListener('click', () => { showSection('painel'); $('#main').focus(); });
   $('#error-retry').addEventListener('click', retryOpen);
   // Atalho: tecla / abre a busca de produtos
   document.addEventListener('keydown', (event) => {

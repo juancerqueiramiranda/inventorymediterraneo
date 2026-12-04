@@ -34,14 +34,14 @@
 
   <!-- Entrar / Criar conta / Esqueci a senha -->
   <main class="view gate hidden" id="view-auth">
-    <section class="gate-brand" aria-hidden="true">
-      <div class="lockup">
+    <section class="gate-brand">
+      <button type="button" class="lockup logo-link" data-go-login aria-label="Colégio Mediterrâneo. Voltar para a tela de login" title="Voltar para a tela de login">
         <img src="assets/logo.svg" alt="" width="92" height="92" />
-        <div>
-          <p class="lockup-pre">Colégio</p>
-          <p class="gate-brand-name">Mediterrâneo</p>
-        </div>
-      </div>
+        <span class="lockup-text">
+          <span class="lockup-pre">Colégio</span>
+          <span class="gate-brand-name">Mediterrâneo</span>
+        </span>
+      </button>
       <p class="gate-brand-sub">Inventário e almoxarifado</p>
       <svg class="tide" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 70 C 75 40, 150 100, 225 70 S 375 40, 450 70 S 560 95, 600 70 L600 120 L0 120 Z" />
@@ -190,7 +190,7 @@
   <!-- Escolher usuário (primeiro acesso, inclusive com Google) -->
   <main class="view gate hidden" id="view-username">
     <section class="gate-card">
-      <img class="gate-logo" src="assets/logo.svg" alt="" width="56" height="56" />
+      <button type="button" class="logo-link gate-logo" data-go-login aria-label="Voltar para a tela de login" title="Voltar para a tela de login"><img src="assets/logo.svg" alt="" width="56" height="56" /></button>
       <h1>Complete seu cadastro</h1>
       <p class="muted">Falta pouco. O administrador usa estes dados para liberar o seu acesso, e o usuário é o que você digita para entrar.</p>
       <form id="form-username" novalidate>
@@ -237,7 +237,7 @@
   <!-- Falha ao abrir -->
   <main class="view gate hidden" id="view-error">
     <section class="gate-card gate-center">
-      <img class="gate-logo" src="assets/logo.svg" alt="" width="56" height="56" />
+      <button type="button" class="logo-link gate-logo" data-go-login aria-label="Voltar para a tela de login" title="Voltar para a tela de login"><img src="assets/logo.svg" alt="" width="56" height="56" /></button>
       <h1 id="error-title">Não foi possível abrir o inventário</h1>
       <p id="error-text">Verifique sua conexão com a internet e tente de novo. Se continuar, avise o administrador do sistema informando o código abaixo.</p>
       <p class="error-code">Código: <strong id="error-code"></strong></p>
@@ -251,7 +251,7 @@
   <!-- Aguardando aprovação / conta desativada -->
   <main class="view gate hidden" id="view-pending">
     <section class="gate-card gate-center">
-      <img class="gate-logo" src="assets/logo.svg" alt="" width="56" height="56" />
+      <button type="button" class="logo-link gate-logo" data-go-login aria-label="Voltar para a tela de login" title="Voltar para a tela de login"><img src="assets/logo.svg" alt="" width="56" height="56" /></button>
       <h1 id="pending-title">Cadastro recebido</h1>
       <p id="pending-text">Seu e-mail foi confirmado. Agora um administrador precisa liberar o seu acesso. Esta tela atualiza sozinha quando isso acontecer.</p>
       <button type="button" class="btn btn-ghost" data-signout>Sair</button>
@@ -262,7 +262,7 @@
   <div class="view app hidden" id="view-app">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <img src="assets/logo.svg" alt="" width="36" height="36" />
+        <button type="button" class="logo-link" id="brand-home" aria-label="Ir para o Painel" title="Ir para o Painel"><img src="assets/logo.svg" alt="" width="36" height="36" /></button>
         <div>
           <p class="brand-name">Mediterrâneo</p>
           <p class="brand-sub">Inventário</p>
