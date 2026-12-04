@@ -119,7 +119,12 @@ function showView(name) {
 function reportError(error, where) {
   console.error(error);
   if (state.config?.maintenance && error?.code === 'permission-denied' && state.realLevel < 5) return; // a tela de manutenção já explica
-  toast(friendlyError(error), 'error');
+  if (error?.code === 'permission-denied' && state.realLevel >= 5) {
+    // Para o Dev, explica a causa provável em vez da mensagem genérica
+    toast(`O servidor recusou (${where || state.section}). As regras do Firebase devem estar desatualizadas: cole o firestore.rules novo em Firestore → Regras e publique.`, 'error');
+  } else {
+    toast(friendlyError(error), 'error');
+  }
   logError(error?.code || 'erro', error?.message || String(error), where || state.section);
 }
 
@@ -734,7 +739,7 @@ function startDataListeners() {
     state.listeners.push(F.onSnapshot(q, (snap) => {
       state[target] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       after();
-    }, reportError));
+    }, (error) => reportError(error, `leitura de ${target}`)));
   };
   listen(F.query(F.collection(db, 'products'), F.orderBy('name')), 'products', renderAll);
   listen(F.query(F.collection(db, 'categories'), F.orderBy('name')), 'categories', renderAll);

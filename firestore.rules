@@ -274,10 +274,10 @@ service cloud.firestore {
 
     // ---------------- Configuração geral (aviso, manutenção, atualização) ----------------
     // Leitura pública: o aviso e a manutenção aparecem até na tela de login.
-    match /config/{doc} {
+    match /config/{docId} {
       allow read: if true;
       allow write: if isDev()
-        && doc == 'app'
+        && docId == 'app'
         && request.resource.data.keys().hasOnly(['notice', 'noticeTone', 'maintenance', 'maintenanceMessage', 'reloadToken', 'updatedAt', 'updatedBy'])
         && str(request.resource.data.get('notice', ''), 0, 300)
         && request.resource.data.get('noticeTone', 'info') in ['info', 'warn']
