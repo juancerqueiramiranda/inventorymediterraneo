@@ -60,6 +60,19 @@ O site usa o **Firebase** (do Google, plano gratuito) para as contas, os e-mails
 3. Aba **Regras** → apague tudo → cole **todo** o conteúdo do arquivo [`firestore.rules`](firestore.rules) → **Publicar**.
    Sempre que `firestore.rules` mudar no GitHub, cole e publique de novo.
 
+### 3b. (Opcional) Publicar as regras automaticamente pelo GitHub
+
+O arquivo `.github/workflows/firebase.yml` cria o banco (se faltar) e publica `firestore.rules` sozinho sempre que ele muda. Para funcionar, ele precisa de uma chave, criada uma única vez:
+
+1. Abra https://console.cloud.google.com/iam-admin/serviceaccounts?project=inventory-mediterraneo
+2. **Criar conta de serviço** → nome `github-deploy` → **Criar e continuar**.
+3. Em **Papel**, escolha **Administrador do Firebase** → **Continuar** → **Concluir**.
+4. Clique na conta criada → aba **Chaves** → **Adicionar chave** → **Criar nova chave** → **JSON** → **Criar**. Um arquivo `.json` é baixado.
+5. No GitHub: **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+   Nome: `FIREBASE_SERVICE_ACCOUNT`. Valor: abra o `.json` no Bloco de Notas, copie **tudo** e cole. **Add secret**.
+6. **Apague o arquivo `.json` do computador.** Ele dá acesso total ao projeto: nunca envie por chat nem suba no GitHub.
+7. Aba **Actions** do repositório → **Firebase** → **Run workflow**. Em 1 ou 2 minutos fica verde.
+
 ### 4. Ligar o site ao projeto
 1. Ícone de engrenagem → **Configurações do projeto** → em **Seus apps**, clique no ícone **`</>`** (Web).
 2. Apelido: `Inventário` → **não** marque Firebase Hosting → **Registrar app**.

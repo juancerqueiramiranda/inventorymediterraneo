@@ -1,0 +1,65 @@
+# Publica automaticamente no Firebase as regras de segurança (firestore.rules)
+# e cria o banco Firestore se ele ainda não existir.
+# Roda sozinho quando firestore.rules muda, ou manualmente em Actions > Firebase > Run workflow.
+# Precisa do segredo FIREBASE_SERVICE_ACCOUNT (passo a passo no README). Sem ele, não faz nada.
+
+name: Firebase
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - firestore.rules
+      - firestore.indexes.json
+      - firebase.json
+      - .github/workflows/firebase.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: inventory-mediterraneo
+  LOCATION: southamerica-east1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - name: Aviso (chave não configurada)
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::Segredo FIREBASE_SERVICE_ACCOUNT não configurado. Nada foi publicado. Veja o README."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 20
+
+      - name: Autenticar no Google Cloud
+        if: env.HAS_KEY == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Criar o banco Firestore se não existir
+        if: env.HAS_KEY == 'true'
+        run: |
+          if npx --yes firebase-tools firestore:databases:get "(default)" --project "$PROJECT_ID" --non-interactive > /dev/null 2>&1; then
+            echo "Banco (default) já existe."
+          else
+            echo "Criando banco (default) em $LOCATION..."
+            npx --yes firebase-tools firestore:databases:create "(default)" --location "$LOCATION" --project "$PROJECT_ID" --non-interactive
+          fi
+
+      - name: Publicar regras e índices
+        if: env.HAS_KEY == 'true'
+        run: npx --yes firebase-tools deploy --only firestore --project "$PROJECT_ID" --non-interactive
