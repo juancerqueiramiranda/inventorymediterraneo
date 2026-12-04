@@ -1717,6 +1717,7 @@ function bindStaticUi() {
     for (const other of $$('details.more[open]')) if (other !== details) other.open = false;
     const menu = details.querySelector('.more-menu');
     const rect = details.querySelector('summary').getBoundingClientRect();
+    details.dataset.top = rect.top;
     const height = menu.offsetHeight;
     const width = menu.offsetWidth;
     const fitsBelow = window.innerHeight - rect.bottom >= height + 8;
@@ -1726,7 +1727,13 @@ function bindStaticUi() {
   }, true);
   const closeMenus = () => { for (const menu of $$('details.more[open]')) menu.open = false; };
   window.addEventListener('resize', closeMenus);
-  document.addEventListener('scroll', (event) => { if (!event.target.closest?.('.more-menu')) closeMenus(); }, true);
+  document.addEventListener('scroll', (event) => {
+    if (event.target.closest?.('.more-menu')) return;
+    for (const menu of $$('details.more[open]')) {
+      const r = menu.querySelector('summary').getBoundingClientRect();
+      if (Math.abs(r.top - Number(menu.dataset.top)) > 2) menu.open = false; // só fecha se o botão saiu do lugar
+    }
+  }, true);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') for (const menu of $$('details.more[open]')) { menu.open = false; menu.querySelector('summary').focus(); }
   });

@@ -248,7 +248,7 @@ export function openCalendar(anchor, { value, max, onPick }) {
   anchor.parentElement.append(pop);
   openCalendar.current = { pop, anchor };
   (grid.querySelector('[tabindex="0"]') || grid.querySelector('.cal-day:not([disabled])'))?.focus();
-  setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
+  document.addEventListener('pointerdown', outside, true);
 }
 
 function outside(e) {
@@ -290,8 +290,11 @@ export function initCustomSelects() {
   }, true);
 
   window.addEventListener('resize', closeSelectList);
+  // Fecha ao rolar só se a caixa realmente saiu do lugar (evita fechar por uma rolagem que já tinha acontecido)
   document.addEventListener('scroll', (event) => {
-    if (openSelect && !openSelect.list.contains(event.target)) closeSelectList();
+    if (!openSelect || openSelect.list.contains(event.target)) return;
+    const r = openSelect.select.getBoundingClientRect();
+    if (Math.abs(r.top - openSelect.top) > 2 || Math.abs(r.left - openSelect.left) > 2) closeSelectList();
   }, true);
 }
 
@@ -325,7 +328,12 @@ function openSelectList(select) {
     active = i;
     items[active].classList.add('is-active');
     list.setAttribute('aria-activedescendant', items[active].id);
-    if (scroll) items[active].scrollIntoView({ block: 'nearest' });
+    if (scroll) {
+      // rola só dentro da lista (scrollIntoView poderia rolar a página e fechar a lista)
+      const it = items[active];
+      if (it.offsetTop < list.scrollTop) list.scrollTop = it.offsetTop - 4;
+      else if (it.offsetTop + it.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = it.offsetTop + it.offsetHeight - list.clientHeight + 4;
+    }
   }
 
   function choose(index) {
@@ -381,9 +389,10 @@ function openSelectList(select) {
   setActive(active, true);
   list.focus({ preventScroll: true });
 
+  // Ligado na hora (e desligado ao fechar): nunca fica "sobrando" para fechar outra lista depois
   const outside = (e) => { if (!list.contains(e.target) && e.target !== select) closeSelectList(); };
-  setTimeout(() => document.addEventListener('mousedown', outside, true), 0);
-  openSelect = { select, list, outside };
+  document.addEventListener('mousedown', outside, true);
+  openSelect = { select, list, outside, top: rect.top, left: rect.left };
 }
 
 export function closeSelectList() {
