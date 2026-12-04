@@ -13,7 +13,8 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 - **Histórico imutável**: toda mudança de quantidade gera um registro que ninguém consegue editar nem apagar
 - **Painel** com totais, produtos abaixo do mínimo e últimas movimentações
 - **Exportação para planilha** (CSV, abre no Excel)
-- **Contas com confirmação de e-mail**, recuperação de senha por e-mail e troca de senha
+- **Login pelo usuário no padrão `nome.cmed`** ou com a conta Google
+- **Contas com confirmação de e-mail**, recuperação de senha (pelo usuário ou e-mail) e troca de senha
 - **Níveis de acesso** com aprovação de cada pessoa pelo administrador
 - **Auditoria** de exclusões, renomeações e mudanças de acesso
 - Atualiza em tempo real em todos os computadores abertos
@@ -27,6 +28,8 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 | **Operador** | Cadastra e edita produtos, registra entradas e saídas |
 | **Consulta** | Só visualiza o estoque e o histórico |
 | **Aguardando liberação** | Conta nova: não vê nada até um administrador escolher o nível |
+
+Todo mundo tem um usuário no padrão **`nome.cmed`** (2 a 20 letras minúsculas ou números antes do ponto, sem repetir). É ele que se digita para entrar; quem digitar só `juan` entra como `juan.cmed`. O e-mail serve para confirmar a identidade e recuperar a senha. Quem entra com Google escolhe o `nome.cmed` no primeiro acesso.
 
 Quem cria conta confirma o e-mail e fica aguardando. O administrador vê um aviso em **Usuários** e escolhe o nível da pessoa; a tela dela libera sozinha.
 
@@ -45,15 +48,17 @@ O site usa o **Firebase** (do Google, plano gratuito) para as contas, os e-mails
 ### 2. Ativar login por e-mail e senha
 1. Menu **Criação** → **Authentication** → **Vamos começar**.
 2. Aba **Método de login** → **E-mail/senha** → ative só a primeira chave → **Salvar**.
-3. Aba **Configurações** → **Domínios autorizados** → **Adicionar domínio** → `juancerqueiramiranda.github.io`.
-4. Ainda em **Configurações** → **Política de senha**: exigir no mínimo 8 caracteres, letra minúscula e número (recomendado).
-5. Confira que **Proteção contra enumeração de e-mails** está ativada (vem ativada em projetos novos).
-6. Aba **Modelos** → clique no lápis → **Idioma do modelo**: Português (Brasil). Assim os e-mails de confirmação e de nova senha chegam em português.
+3. Ainda em **Método de login** → **Adicionar novo provedor** → **Google** → **Ativar** → escolha o **e-mail de suporte do projeto** → **Salvar**.
+4. Aba **Configurações** → **Domínios autorizados** → **Adicionar domínio** → `juancerqueiramiranda.github.io`.
+5. Ainda em **Configurações** → **Política de senha**: exigir no mínimo 8 caracteres, letra minúscula e número (recomendado).
+6. Confira que **Proteção contra enumeração de e-mails** está ativada (vem ativada em projetos novos).
+7. Aba **Modelos** → clique no lápis → **Idioma do modelo**: Português (Brasil). Assim os e-mails de confirmação e de nova senha chegam em português.
 
 ### 3. Criar o banco de dados
 1. Menu **Criação** → **Firestore Database** → **Criar banco de dados**.
 2. Local: `southamerica-east1 (São Paulo)` → **Iniciar no modo de produção** → **Criar**.
 3. Aba **Regras** → apague tudo → cole **todo** o conteúdo do arquivo [`firestore.rules`](firestore.rules) → **Publicar**.
+   Sempre que `firestore.rules` mudar no GitHub, cole e publique de novo.
 
 ### 4. Ligar o site ao projeto
 1. Ícone de engrenagem → **Configurações do projeto** → em **Seus apps**, clique no ícone **`</>`** (Web).
@@ -69,8 +74,8 @@ A `apiKey` do Firebase é pública por natureza; quem protege os dados são as r
 3. **Restrições do aplicativo** → **Sites** → adicione `https://juancerqueiramiranda.github.io/*` → **Salvar**.
 
 ### 6. Primeiro acesso
-1. Abra o site → **Criar conta** com `juancerqueiramiranda@gmail.com`.
-2. Clique no link do e-mail de confirmação (olhe o spam). A tela continua sozinha.
+1. Abra o site → **Entrar com Google** usando `juancerqueiramiranda@gmail.com` e escolha seu `nome.cmed`.
+   Ou **Criar conta** com usuário, esse e-mail e senha, e clique no link de confirmação (olhe o spam). A tela continua sozinha.
 3. Você entra como **Administrador**. Crie as categorias e os grupos e cadastre os produtos.
 4. Peça para a equipe criar as contas e libere cada pessoa em **Usuários**.
 
@@ -88,6 +93,10 @@ As atualizações publicadas no GitHub chegam sozinhas no aplicativo instalado.
 
 `assets/logo.svg` e os ícones em `assets/` são um monograma provisório nas cores do sistema. Para usar o logo oficial do colégio, substitua `assets/logo.svg` (e, se quiser, os PNGs `icon-192.png`, `icon-512.png` e `icon-maskable-512.png`, quadrados) mantendo os mesmos nomes. As cores ficam no começo de `css/app.css`.
 
+## Por que não tem `.env` nem `npm install`
+
+O projeto é HTML e JavaScript puro, publicado direto pelo GitHub Pages, sem etapa de build. O Firebase entra pelo CDN oficial do Google (versão fixa 10.14.1) e a configuração fica em `js/config.js`. Os valores do `firebaseConfig` são públicos por natureza (qualquer site com Firebase os mostra no navegador); nenhuma chave de administrador ou de servidor fica no projeto.
+
 ## Segurança
 
 Veja [SEGURANCA.md](SEGURANCA.md).
@@ -100,6 +109,7 @@ css/app.css           visual
 js/app.js             lógica (login, níveis, estoque)
 js/ui.js              utilidades de tela (sem innerHTML com dados)
 js/config.js          chaves do Firebase e administradores
+js/firebase.js        inicialização única do Firebase (SDK oficial via CDN)
 firestore.rules       regras de segurança do banco (a parte que manda de verdade)
 manifest.webmanifest  dados do aplicativo instalável
 sw.js                 service worker (abre rápido e permite instalar)

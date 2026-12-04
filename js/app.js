@@ -1,4 +1,5 @@
-import { firebaseConfig, ADMIN_EMAILS, IDLE_MINUTES, ORG_NAME } from './config.js';
+import { ADMIN_EMAILS, IDLE_MINUTES, ORG_NAME } from './config.js';
+import { initFirebase, isConfigured } from './firebase.js';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl
@@ -8,8 +9,6 @@ import {
 if (window.top !== window.self) {
   try { window.top.location = window.self.location.href; } catch { document.documentElement.hidden = true; }
 }
-
-const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 
 export const ROLES = {
   admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver a auditoria.' },
@@ -42,8 +41,6 @@ const state = {
 // =====================================================================
 //  Inicialização
 // =====================================================================
-const isConfigured = firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith('COLE_AQUI');
-
 initModal();
 bindStaticUi();
 registerServiceWorker();
@@ -62,20 +59,8 @@ if (!isConfigured) {
 }
 
 async function boot() {
-  const [appMod, authMod, fsMod] = await Promise.all([
-    import(`${SDK}firebase-app.js`),
-    import(`${SDK}firebase-auth.js`),
-    import(`${SDK}firebase-firestore.js`)
-  ]);
-  const app = appMod.initializeApp(firebaseConfig);
-  // initializeAuth sem login por popup: não carrega scripts extras do Google (CSP mais fechada)
-  const auth = authMod.initializeAuth(app, {
-    persistence: [authMod.browserLocalPersistence, authMod.browserSessionPersistence]
-  });
-  auth.languageCode = 'pt-BR';
-  const db = fsMod.getFirestore(app);
-  state.fb = { auth, db, A: authMod, F: fsMod };
-  authMod.onAuthStateChanged(auth, (user) => handleAuth(user).catch(reportError));
+  state.fb = await initFirebase();
+  state.fb.A.onAuthStateChanged(state.fb.auth, (user) => handleAuth(user).catch(reportError));
 }
 
 function showView(name) {
@@ -92,6 +77,49 @@ function reportError(error) {
 //  Autenticação
 // =====================================================================
 const isAdminEmail = (email) => ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
+
+// ---------- Usuário no padrão nome.cmed ----------
+export const USERNAME_RE = /^[a-z0-9]{2,20}\.cmed$/;
+
+// Aceita "Juan.CMED", " juan.cmed " ou só "juan" e devolve "juan.cmed".
+export function normalizeUsername(value) {
+  let text = String(value || '').trim().toLowerCase();
+  if (/^[a-z0-9]+$/.test(text)) text += '.cmed';
+  return text;
+}
+
+function usernameProblem(username) {
+  if (!username) return 'Digite um usuário.';
+  if (!USERNAME_RE.test(username)) return 'Use o formato nome.cmed, com 2 a 20 letras minúsculas ou números antes do ponto, sem acento nem espaço.';
+  return '';
+}
+
+function suggestUsername(user) {
+  const base = String(user.displayName || user.email.split('@')[0] || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9]/g, '').slice(0, 20);
+  return base.length >= 2 ? `${base}.cmed` : '';
+}
+
+async function usernameTaken(username) {
+  const { F, db } = state.fb;
+  const snap = await F.getDoc(F.doc(db, 'usernames', username));
+  return snap.exists();
+}
+
+async function emailForUsername(username) {
+  const { F, db } = state.fb;
+  try {
+    const snap = await F.getDoc(F.doc(db, 'usernames', username));
+    return snap.exists() ? snap.data().email : null;
+  } catch {
+    return null;
+  }
+}
+
+const pendingKey = (uid) => `inv_cadastro_${uid}`;
+function savePending(uid, data) { try { localStorage.setItem(pendingKey(uid), JSON.stringify(data)); } catch { /* sem armazenamento */ } }
+function readPending(uid) { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch { return null; } }
+function clearPending(uid) { try { localStorage.removeItem(pendingKey(uid)); } catch { /* sem armazenamento */ } }
 
 async function handleAuth(user) {
   stopListeners();
@@ -114,7 +142,11 @@ async function handleAuth(user) {
   }
 
   showView('boot');
-  await ensureProfile(user);
+  const hasProfile = await ensureProfile(user);
+  if (!hasProfile) {
+    showUsernameView(user);
+    return;
+  }
   const { F, db } = state.fb;
   state.profileUnsub = F.onSnapshot(F.doc(db, 'users', user.uid), (snap) => {
     applyProfile(snap.exists() ? { id: snap.id, ...snap.data() } : null);
@@ -122,19 +154,70 @@ async function handleAuth(user) {
   startIdleTimer();
 }
 
+// Garante o perfil no banco. Devolve false quando a pessoa ainda precisa escolher o usuário.
 async function ensureProfile(user) {
   const { F, db } = state.fb;
-  const ref = F.doc(db, 'users', user.uid);
-  const snap = await F.getDoc(ref);
-  if (snap.exists()) return;
-  const name = (user.displayName || user.email.split('@')[0]).slice(0, 80);
-  await F.setDoc(ref, {
-    name,
+  const snap = await F.getDoc(F.doc(db, 'users', user.uid));
+  if (snap.exists()) { clearPending(user.uid); return true; }
+  const pending = readPending(user.uid);
+  if (!pending) return false;
+  try {
+    await createProfile(user, pending.name, pending.username);
+    return true;
+  } catch (error) {
+    state.usernameError = error.code === 'username-taken'
+      ? `O usuário ${pending.username} foi ocupado por outra pessoa. Escolha outro.`
+      : friendlyError(error);
+    return false;
+  }
+}
+
+async function createProfile(user, name, username) {
+  const { F, db } = state.fb;
+  if (await usernameTaken(username)) throw Object.assign(new Error('taken'), { code: 'username-taken' });
+  const batch = F.writeBatch(db);
+  batch.set(F.doc(db, 'users', user.uid), {
+    name: name.slice(0, 80),
+    username,
     email: user.email,
     role: isAdminEmail(user.email) ? 'admin' : 'pendente',
     active: true,
     createdAt: F.serverTimestamp(),
     updatedAt: F.serverTimestamp()
+  });
+  batch.set(F.doc(db, 'usernames', username), { uid: user.uid, email: user.email });
+  await batch.commit();
+  clearPending(user.uid);
+}
+
+function showUsernameView(user) {
+  const pending = readPending(user.uid);
+  $('#un-name').value = pending?.name || user.displayName || '';
+  $('#un-user').value = pending?.username || suggestUsername(user);
+  $('#un-email').value = user.email;
+  $('#username-error').textContent = state.usernameError || '';
+  state.usernameError = '';
+  showView('username');
+  $('#un-user').focus();
+}
+
+async function onChooseUsername(event) {
+  event.preventDefault();
+  const errorEl = $('#username-error');
+  errorEl.textContent = '';
+  const user = state.fb.auth.currentUser;
+  const name = $('#un-name').value.trim();
+  const username = normalizeUsername($('#un-user').value);
+  if (!name) { errorEl.textContent = 'Digite seu nome.'; return; }
+  const problem = usernameProblem(username);
+  if (problem) { errorEl.textContent = problem; return; }
+  await busy(event.submitter, async () => {
+    try {
+      await createProfile(user, name, username);
+      await handleAuth(user);
+    } catch (error) {
+      errorEl.textContent = error.code === 'username-taken' ? `O usuário ${username} já está em uso. Escolha outro.` : friendlyError(error);
+    }
   });
 }
 
@@ -204,13 +287,17 @@ async function onLogin(event) {
   event.preventDefault();
   const errorEl = $('#login-error');
   errorEl.textContent = '';
-  const email = $('#login-email').value.trim();
+  const username = normalizeUsername($('#login-user').value);
   const password = $('#login-password').value;
-  if (!email || !password) { errorEl.textContent = 'Preencha e-mail e senha.'; return; }
+  if (!username || !password) { errorEl.textContent = 'Preencha usuário e senha.'; return; }
+  if (!USERNAME_RE.test(username)) { errorEl.textContent = 'Digite seu usuário no formato nome.cmed.'; return; }
   const button = event.submitter;
   await busy(button, async () => {
     const { A, auth } = state.fb;
     try {
+      const email = await emailForUsername(username);
+      // Mesma mensagem para usuário inexistente e senha errada: não revela quem tem conta.
+      if (!email) { errorEl.textContent = 'Usuário ou senha incorretos.'; return; }
       await A.setPersistence(auth, $('#login-remember').checked ? A.browserLocalPersistence : A.browserSessionPersistence);
       await A.signInWithEmailAndPassword(auth, email, password);
       $('#login-password').value = '';
@@ -225,10 +312,13 @@ async function onRegister(event) {
   const errorEl = $('#register-error');
   errorEl.textContent = '';
   const name = $('#reg-name').value.trim();
+  const username = normalizeUsername($('#reg-user').value);
   const email = $('#reg-email').value.trim();
   const password = $('#reg-password').value;
   const password2 = $('#reg-password2').value;
-  if (!name || !email || !password) { errorEl.textContent = 'Preencha todos os campos.'; return; }
+  if (!name || !username || !email || !password) { errorEl.textContent = 'Preencha todos os campos.'; return; }
+  const userProblem = usernameProblem(username);
+  if (userProblem) { errorEl.textContent = userProblem; return; }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errorEl.textContent = 'Digite um e-mail válido.'; return; }
   const problem = passwordProblem(password);
   if (problem) { errorEl.textContent = problem; return; }
@@ -237,8 +327,11 @@ async function onRegister(event) {
   await busy(event.submitter, async () => {
     const { A, auth } = state.fb;
     try {
+      if (await usernameTaken(username)) { errorEl.textContent = `O usuário ${username} já está em uso. Escolha outro.`; return; }
       await A.setPersistence(auth, A.browserSessionPersistence);
       const cred = await A.createUserWithEmailAndPassword(auth, email, password);
+      // O usuário é reservado assim que o e-mail for confirmado (as regras exigem e-mail confirmado).
+      savePending(cred.user.uid, { name: name.slice(0, 80), username });
       await A.updateProfile(cred.user, { displayName: name.slice(0, 80) });
       await A.sendEmailVerification(cred.user, actionSettings());
       $('#form-register').reset();
@@ -254,11 +347,12 @@ async function onForgot(event) {
   event.preventDefault();
   $('#forgot-error').textContent = '';
   $('#forgot-ok').textContent = '';
-  const email = $('#forgot-email').value.trim();
-  if (!email) { $('#forgot-error').textContent = 'Digite seu e-mail.'; return; }
+  const typed = $('#forgot-email').value.trim();
+  if (!typed) { $('#forgot-error').textContent = 'Digite seu usuário ou e-mail.'; return; }
   await busy(event.submitter, async () => {
     try {
-      await state.fb.A.sendPasswordResetEmail(state.fb.auth, email, actionSettings());
+      const email = typed.includes('@') ? typed : await emailForUsername(normalizeUsername(typed));
+      if (email) await state.fb.A.sendPasswordResetEmail(state.fb.auth, email, actionSettings());
     } catch (error) {
       if (!['auth/user-not-found', 'auth/invalid-email'].includes(error.code)) {
         $('#forgot-error').textContent = friendlyError(error);
@@ -266,7 +360,28 @@ async function onForgot(event) {
       }
     }
     // Mesma mensagem com ou sem conta: não revela quem está cadastrado.
-    $('#forgot-ok').textContent = 'Se existir uma conta com esse e-mail, o link chega em alguns minutos.';
+    $('#forgot-ok').textContent = 'Se existir uma conta com esses dados, o link chega no e-mail cadastrado em alguns minutos.';
+  });
+}
+
+// ---------- Login com Google (popup: funciona no GitHub Pages e no app instalado) ----------
+async function onGoogle(event, errorEl) {
+  errorEl.textContent = '';
+  await busy(event.currentTarget, async () => {
+    const { A, auth } = state.fb;
+    try {
+      const remember = $('#login-remember').checked;
+      await A.setPersistence(auth, remember ? A.browserLocalPersistence : A.browserSessionPersistence);
+      const provider = new A.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await A.signInWithPopup(auth, provider);
+    } catch (error) {
+      if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(error.code)) {
+        errorEl.textContent = 'Login com Google cancelado.';
+        return;
+      }
+      errorEl.textContent = friendlyError(error);
+    }
   });
 }
 
@@ -305,9 +420,9 @@ async function signOutNow(message) {
 
 function friendlyError(error) {
   const map = {
-    'auth/invalid-credential': 'E-mail ou senha incorretos.',
-    'auth/wrong-password': 'E-mail ou senha incorretos.',
-    'auth/user-not-found': 'E-mail ou senha incorretos.',
+    'auth/invalid-credential': 'Usuário ou senha incorretos.',
+    'auth/wrong-password': 'Usuário ou senha incorretos.',
+    'auth/user-not-found': 'Usuário ou senha incorretos.',
     'auth/invalid-email': 'Digite um e-mail válido.',
     'auth/email-already-in-use': 'Já existe uma conta com esse e-mail. Tente entrar ou redefinir a senha.',
     'auth/weak-password': 'Senha fraca. Use pelo menos 8 caracteres, com letras e números.',
@@ -317,6 +432,11 @@ function friendlyError(error) {
     'auth/user-disabled': 'Esta conta foi bloqueada.',
     'auth/requires-recent-login': 'Por segurança, saia e entre de novo antes de fazer isso.',
     'auth/unauthorized-continue-uri': 'O endereço do site não está autorizado no Firebase (veja o README).',
+    'auth/unauthorized-domain': 'Este endereço não está autorizado no Firebase. Adicione o domínio em Authentication > Configurações > Domínios autorizados.',
+    'auth/operation-not-allowed': 'Esse tipo de login não está ativado no Firebase (Authentication > Método de login).',
+    'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Permita pop-ups para este site e tente de novo.',
+    'auth/account-exists-with-different-credential': 'Já existe uma conta com esse e-mail. Entre com usuário e senha.',
+    'auth/internal-error': 'Falha ao falar com o Firebase. Recarregue a página e tente de novo.',
     'permission-denied': 'Você não tem permissão para fazer isso.',
     'unavailable': 'Sem conexão com o servidor. Tente de novo em instantes.'
   };
@@ -401,12 +521,14 @@ function canSee(section) {
 function renderShell() {
   for (const el of $$('[data-min]')) el.classList.toggle('hidden', state.level < Number(el.dataset.min));
   $('#who-name').textContent = myName();
+  $('#who-user').textContent = state.profile?.username || '';
+  $('#profile-user').value = state.profile?.username || '';
   const roleKey = isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-name').value = state.profile?.name || '';
   $('#profile-email').value = state.user?.email || '';
-  $('#pw-username').value = state.user?.email || '';
+  $('#pw-username').value = state.profile?.username || state.user?.email || '';
   const first = myName().split(' ')[0];
   $('#greeting').textContent = `Olá, ${first}`;
   $('#today').textContent = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -922,7 +1044,7 @@ function renderUsers() {
     }, u.active ? 'Desativar' : 'Reativar');
 
     return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
-      h('td', {}, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, u.email)),
+      h('td', {}, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
       h('td', {}, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
       h('td', {}, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn),
       h('td', { class: 'nowrap muted' }, fmtDate(u.createdAt)));
@@ -988,13 +1110,17 @@ async function onChangePassword(event) {
   if (!current) { errorEl.textContent = 'Digite a senha atual.'; return; }
   if (problem) { errorEl.textContent = problem; return; }
   const { A } = state.fb;
+  if (!state.user.providerData?.some((p) => p.providerId === 'password')) {
+    errorEl.textContent = 'Sua conta entra pelo Google, então a senha é a da sua conta Google.';
+    return;
+  }
   await busy(event.submitter, async () => {
     try {
       const cred = A.EmailAuthProvider.credential(state.user.email, current);
       await A.reauthenticateWithCredential(state.user, cred);
       await A.updatePassword(state.user, next);
       $('#form-password').reset();
-      $('#pw-username').value = state.user.email;
+      $('#pw-username').value = state.profile?.username || state.user.email;
       toast('Senha trocada.', 'success');
     } catch (error) {
       errorEl.textContent = error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password'
@@ -1046,6 +1172,12 @@ function bindStaticUi() {
   $('#form-login').addEventListener('submit', onLogin);
   $('#form-register').addEventListener('submit', onRegister);
   $('#form-forgot').addEventListener('submit', onForgot);
+  $('#form-username').addEventListener('submit', onChooseUsername);
+  $('#login-google').addEventListener('click', (e) => onGoogle(e, $('#login-error')));
+  $('#register-google').addEventListener('click', (e) => onGoogle(e, $('#register-error')));
+  for (const id of ['#reg-user', '#un-user']) {
+    $(id).addEventListener('blur', (e) => { if (e.target.value.trim()) e.target.value = normalizeUsername(e.target.value); });
+  }
   $('#verify-resend').addEventListener('click', onResendVerification);
   $('#verify-check').addEventListener('click', (e) => busy(e.currentTarget, () => state.verifyCheck?.(true)));
   for (const btn of $$('[data-panel]')) btn.addEventListener('click', () => showAuthPanel(btn.dataset.panel));

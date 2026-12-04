@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.gstatic.com; frame-src https://*.firebaseapp.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.gstatic.com https://apis.google.com; frame-src https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="theme-color" content="#0E2A47" />
   <meta name="description" content="Controle de estoque interno do Colégio Mediterrâneo." />
@@ -48,11 +48,16 @@
     <section class="gate-card">
       <div class="auth-panel" id="panel-login">
         <h1>Entrar</h1>
-        <p class="muted">Use o e-mail cadastrado no inventário.</p>
+        <p class="muted">Use seu usuário no formato nome.cmed.</p>
+        <button type="button" class="btn btn-google btn-block" id="login-google">
+          <svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+          Entrar com Google
+        </button>
+        <p class="divider"><span>ou</span></p>
         <form id="form-login" novalidate>
           <label class="field">
-            <span class="field-label">E-mail</span>
-            <input type="email" id="login-email" autocomplete="username" required maxlength="120" />
+            <span class="field-label">Usuário</span>
+            <input type="text" id="login-user" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="30" placeholder="nome.cmed" />
           </label>
           <label class="field">
             <span class="field-label">Senha</span>
@@ -77,14 +82,25 @@
       <div class="auth-panel hidden" id="panel-register">
         <h1>Criar conta</h1>
         <p class="muted">Depois de confirmar o e-mail, um administrador libera o seu acesso.</p>
+        <button type="button" class="btn btn-google btn-block" id="register-google">
+          <svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+          Cadastrar com Google
+        </button>
+        <p class="divider"><span>ou</span></p>
         <form id="form-register" novalidate>
           <label class="field">
             <span class="field-label">Nome completo</span>
             <input type="text" id="reg-name" autocomplete="name" required maxlength="80" />
           </label>
           <label class="field">
+            <span class="field-label">Usuário</span>
+            <input type="text" id="reg-user" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="30" placeholder="nome.cmed" />
+            <span class="field-hint" id="reg-user-hint">Formato nome.cmed: letras minúsculas e números, sem acento.</span>
+          </label>
+          <label class="field">
             <span class="field-label">E-mail</span>
             <input type="email" id="reg-email" autocomplete="email" required maxlength="120" />
+            <span class="field-hint">Para confirmar sua identidade e recuperar a senha.</span>
           </label>
           <label class="field">
             <span class="field-label">Senha</span>
@@ -111,8 +127,8 @@
         <p class="muted">Enviaremos um link para você criar uma senha nova.</p>
         <form id="form-forgot" novalidate>
           <label class="field">
-            <span class="field-label">E-mail</span>
-            <input type="email" id="forgot-email" autocomplete="email" required maxlength="120" />
+            <span class="field-label">Usuário ou e-mail</span>
+            <input type="text" id="forgot-email" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="120" placeholder="nome.cmed" />
           </label>
           <p class="form-error" id="forgot-error" role="alert"></p>
           <p class="form-ok" id="forgot-ok" role="status"></p>
@@ -140,6 +156,35 @@
       <div class="stack">
         <button type="button" class="btn btn-primary" id="verify-check">Já confirmei</button>
         <button type="button" class="btn btn-ghost" id="verify-resend">Reenviar e-mail</button>
+        <button type="button" class="link" data-signout>Usar outra conta</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Escolher usuário (primeiro acesso, inclusive com Google) -->
+  <main class="view gate hidden" id="view-username">
+    <section class="gate-card">
+      <img class="gate-logo" src="assets/logo.svg" alt="" width="56" height="56" />
+      <h1>Escolha seu usuário</h1>
+      <p class="muted">É com ele que você entra no inventário e que aparece para a equipe.</p>
+      <form id="form-username" novalidate>
+        <label class="field">
+          <span class="field-label">Nome completo</span>
+          <input type="text" id="un-name" autocomplete="name" required maxlength="80" />
+        </label>
+        <label class="field">
+          <span class="field-label">Usuário</span>
+          <input type="text" id="un-user" autocapitalize="none" spellcheck="false" required maxlength="30" placeholder="nome.cmed" />
+          <span class="field-hint">Formato nome.cmed: letras minúsculas e números, sem acento.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">E-mail</span>
+          <input type="email" id="un-email" disabled />
+        </label>
+        <p class="form-error" id="username-error" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">Continuar</button>
+      </form>
+      <div class="auth-links">
         <button type="button" class="link" data-signout>Usar outra conta</button>
       </div>
     </section>
@@ -176,7 +221,7 @@
         <button type="button" class="nav-item" data-section="perfil" data-min="1">Minha conta</button>
       </nav>
       <div class="sidebar-foot">
-        <p class="who"><span id="who-name"></span><span class="role-chip" id="who-role"></span></p>
+        <p class="who"><span id="who-name"></span><span class="who-user" id="who-user"></span><span class="role-chip" id="who-role"></span></p>
         <button type="button" class="install-btn hidden" data-install>Instalar aplicativo</button>
         <button type="button" class="btn btn-quiet" data-signout>Sair</button>
       </div>
@@ -354,6 +399,10 @@
               <label class="field">
                 <span class="field-label">Nome</span>
                 <input type="text" id="profile-name" maxlength="80" required />
+              </label>
+              <label class="field">
+                <span class="field-label">Usuário</span>
+                <input type="text" id="profile-user" disabled />
               </label>
               <label class="field">
                 <span class="field-label">E-mail</span>

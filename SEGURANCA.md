@@ -7,6 +7,8 @@ O site é público (qualquer pessoa pode ver o código no GitHub), então **nada
 ## O que está protegido
 
 ### Contas e senhas
+- Cada `nome.cmed` é único, garantido pelo servidor, e não pode ser trocado depois de criado.
+- Login com Google por janela (popup); a CSP libera só os domínios do Google necessários para isso.
 - Senhas guardadas e verificadas pelo Firebase Authentication (nunca passam pelo nosso código nem ficam no navegador).
 - **E-mail confirmado é obrigatório**: sem clicar no link, a conta não lê nem grava nada.
 - Contas novas nascem como **Aguardando liberação** e só um administrador escolhe o nível.
@@ -43,11 +45,13 @@ O site é público (qualquer pessoa pode ver o código no GitHub), então **nada
 - **GitHub Pages não permite cabeçalhos HTTP próprios.** A CSP vai por `<meta>`, que cobre quase tudo, mas `frame-ancestors` só funciona por cabeçalho; por isso a proteção contra abrir em outro site é feita por script. Se um dia hospedar no Firebase Hosting, dá para adicionar os cabeçalhos completos.
 - **A chave `apiKey` é pública**, como em todo app Firebase. Restrinja-a ao domínio do site (README, passo 5).
 - **O e-mail do administrador aparece no código público** (`js/config.js` e `firestore.rules`). Isso não dá acesso a ninguém: para entrar como ele, é preciso confirmar o e-mail na caixa de entrada dele. Se preferir não expor, use um e-mail só para o sistema.
+- **Usuário `nome.cmed` revela o e-mail para quem souber o usuário.** O login precisa converter o usuário no e-mail antes de entrar, então a ficha de cada `nome.cmed` é legível sem login (listar todos é proibido). Não dá acesso a nada, mas quem adivinhar um usuário descobre o e-mail da pessoa.
 - **App Check** (prova de que o acesso vem do site oficial) não está ligado. É opcional e pode ser ativado depois no console do Firebase.
 
 ## Checklist depois de configurar
 
 - [ ] Regras de `firestore.rules` publicadas no Firestore
+- [ ] Provedor Google ativado em Authentication → Método de login
 - [ ] Domínio `juancerqueiramiranda.github.io` em Authentication → Domínios autorizados
 - [ ] Política de senha configurada
 - [ ] Proteção contra enumeração de e-mails ativada

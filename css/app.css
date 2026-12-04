@@ -422,3 +422,11 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
   .row-actions { flex-wrap: wrap; justify-content: flex-end; }
   .toasts { left: 1rem; right: 1rem; max-width: none; }
 }
+
+/* ---------- Login com Google ---------- */
+.btn-google { background: var(--paper); color: var(--ink); border-color: #c8d3df; gap: 0.6rem; }
+.btn-google:hover:not(:disabled) { border-color: var(--aegean); background: #fafcfe; }
+.btn-google.loading::after { border-color: var(--aegean) var(--aegean) transparent transparent; }
+.divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.1rem 0; color: var(--ink-2); font-size: 0.85rem; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.who-user { font-weight: 400; font-size: 0.82rem; color: #93b3d3; margin-top: -0.25rem; }
