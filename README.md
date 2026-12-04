@@ -95,7 +95,7 @@ As atualizações publicadas no GitHub chegam sozinhas no aplicativo instalado.
 
 ## Por que não tem `.env` nem `npm install`
 
-O projeto é HTML e JavaScript puro, publicado direto pelo GitHub Pages, sem etapa de build. O Firebase entra pelo CDN oficial do Google (versão fixa 10.14.1) e a configuração fica em `js/config.js`. Os valores do `firebaseConfig` são públicos por natureza (qualquer site com Firebase os mostra no navegador); nenhuma chave de administrador ou de servidor fica no projeto.
+O projeto é HTML e JavaScript puro, publicado direto pelo GitHub Pages, sem etapa de build. O Firebase entra pelo CDN oficial do Google (versão fixa 13.4.0) e a configuração fica em `js/config.js`. Os valores do `firebaseConfig` são públicos por natureza (qualquer site com Firebase os mostra no navegador); nenhuma chave de administrador ou de servidor fica no projeto.
 
 ## Segurança
 

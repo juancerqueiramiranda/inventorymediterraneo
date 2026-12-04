@@ -7,12 +7,12 @@
 // =====================================================================
 
 export const firebaseConfig = {
-  apiKey: 'COLE_AQUI_A_API_KEY',
-  authDomain: 'SEU-PROJETO.firebaseapp.com',
-  projectId: 'SEU-PROJETO',
-  storageBucket: 'SEU-PROJETO.appspot.com',
-  messagingSenderId: '000000000000',
-  appId: '1:000000000000:web:0000000000000000'
+  apiKey: 'AIzaSyDQlmkEwj3_EJJePi8hNuNgRjrYvdJfpig',
+  authDomain: 'inventory-mediterraneo.firebaseapp.com',
+  projectId: 'inventory-mediterraneo',
+  storageBucket: 'inventory-mediterraneo.firebasestorage.app',
+  messagingSenderId: '1054350655142',
+  appId: '1:1054350655142:web:5191c0fe99398cd5763e67'
 };
 
 // E-mails que entram sempre como Administrador.

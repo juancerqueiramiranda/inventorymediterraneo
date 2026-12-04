@@ -5,7 +5,7 @@
 
 import { firebaseConfig } from './config.js';
 
-const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
+const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
 
 export const isConfigured = Boolean(firebaseConfig.apiKey) && !firebaseConfig.apiKey.startsWith('COLE_AQUI');
 
