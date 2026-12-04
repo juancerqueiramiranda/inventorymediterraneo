@@ -105,13 +105,20 @@ A tela mostra um código curto (o detalhe técnico fica no console do navegador,
 | `REDE` / `TEMPO` | Sem internet, ou o banco não respondeu |
 | `SDK` | O navegador não conseguiu baixar o Firebase (rede da escola bloqueando `gstatic.com`?) |
 
-## Instalar como aplicativo
+## Programa para Windows (.exe)
 
-No **Chrome** ou no **Edge**: abra o site e clique em **Instalar aplicativo** (na barra lateral ou na tela de login) ou no ícone de instalar no fim da barra de endereço. Ele ganha ícone no menu Iniciar e na área de trabalho e abre em janela própria. **Não precisa de permissão de administrador do Windows.**
+No Windows, o botão **Baixar o App** baixa `Inventario-Mediterraneo-Setup.exe` (cerca de 1,5 MB).
 
-No celular: Android (Chrome) → menu ⋮ → **Instalar app**. iPhone (Safari) → Compartilhar → **Adicionar à Tela de Início**.
+- Na primeira vez, o Windows pode mostrar **"O Windows protegeu o computador"**: clique em **Mais informações** → **Executar assim mesmo**. Isso acontece porque o instalador não tem assinatura digital paga.
+- A instalação é só para o usuário do Windows e **não pede permissão de administrador**.
+- O programa abre o sistema publicado numa janela própria, então **as atualizações do site chegam sozinhas**, sem reinstalar.
+- **Login com Google no programa:** o Google não permite login dentro de programas. Ao clicar em "Entrar com Google", o programa abre o navegador principal do computador (ou o Chrome), a pessoa entra lá e o programa recebe a aprovação sozinho. A resposta volta por um endereço local (`127.0.0.1`) que só o programa escuta, com um código aleatório de uso único.
 
-As atualizações publicadas no GitHub chegam sozinhas no aplicativo instalado.
+O código do programa fica em `desktop/` (Tauri). O instalador é gerado num computador Windows do GitHub pelo workflow **Programa Windows** sempre que `desktop/` muda (ou em Actions → Programa Windows → Run workflow) e publicado em **Releases**.
+
+## Instalar no celular
+
+Android (Chrome): menu ⋮ → **Instalar app**. iPhone (Safari): Compartilhar → **Adicionar à Tela de Início**. No celular, o botão **Baixar o App** mostra esse passo a passo.
 
 ## Logo
 
@@ -135,6 +142,8 @@ js/ui.js              utilidades de tela (sem innerHTML com dados)
 js/config.js          chaves do Firebase e administradores
 js/firebase.js        inicialização única do Firebase (SDK oficial via CDN)
 firestore.rules       regras de segurança do banco (a parte que manda de verdade)
+desktop-login.html    página de login com Google usada pelo programa de Windows
+desktop/              programa de Windows (Tauri)
 manifest.webmanifest  dados do aplicativo instalável
 sw.js                 service worker (abre rápido e permite instalar)
 ```
