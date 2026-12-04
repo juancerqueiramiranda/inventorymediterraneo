@@ -322,7 +322,7 @@
         <button type="button" class="nav-item" data-section="movimentos" data-min="1">Movimentações</button>
         <button type="button" class="nav-item" data-section="cadastros" data-min="3">Grupos e setores</button>
         <button type="button" class="nav-item" data-section="usuarios" data-min="4">Usuários <span class="nav-badge hidden" id="pending-badge"></span></button>
-        <button type="button" class="nav-item" data-section="auditoria" data-min="4">Auditoria</button>
+        <button type="button" class="nav-item" data-section="historico" data-min="4">Histórico</button>
         <button type="button" class="nav-item" data-section="perfil" data-min="1">Minha conta</button>
       </nav>
       <div class="sidebar-foot">
@@ -409,8 +409,15 @@
             <option value="ajuste">Ajustes de contagem</option>
             <option value="inicial">Estoque inicial</option>
           </select>
+          <div class="date-filter" data-date-filter="movement">
+            <button type="button" class="btn btn-sm btn-ghost day-step" data-step="-1" aria-label="Dia anterior" title="Dia anterior">‹</button>
+            <input type="date" id="movement-date" aria-label="Ver um dia" />
+            <button type="button" class="btn btn-sm btn-ghost day-step" data-step="1" aria-label="Próximo dia" title="Próximo dia">›</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-today>Hoje</button>
+            <button type="button" class="btn btn-sm btn-ghost hidden" data-clear>Todas as datas</button>
+          </div>
         </div>
-        <p class="muted small">Mostrando as 300 mais recentes. O histórico não pode ser editado nem apagado.</p>
+        <p class="muted small" id="movement-info" aria-live="polite"></p>
         <div class="table-wrap">
           <table class="table">
             <thead>
@@ -476,12 +483,26 @@
         </div>
       </section>
 
-      <!-- Auditoria -->
-      <section class="section hidden" id="sec-auditoria">
+      <!-- Histórico (registro de ações) -->
+      <section class="section hidden" id="sec-historico">
         <header class="section-head">
-          <h1>Auditoria</h1>
+          <h1>Histórico</h1>
+          <div class="head-actions">
+            <button type="button" class="btn btn-ghost" id="export-audit">Exportar planilha</button>
+          </div>
         </header>
-        <p class="muted small">Exclusões, mudanças de cadastro e de acesso. Registros permanentes.</p>
+        <p class="muted lead">Tudo o que foi criado, renomeado ou excluído e as mudanças de acesso das pessoas. Entradas e saídas de estoque ficam em Movimentações. Os registros não podem ser editados nem apagados.</p>
+        <div class="toolbar">
+          <input type="search" id="audit-search" placeholder="Buscar por pessoa, ação ou detalhe" aria-label="Buscar no histórico" maxlength="80" />
+          <div class="date-filter" data-date-filter="audit">
+            <button type="button" class="btn btn-sm btn-ghost day-step" data-step="-1" aria-label="Dia anterior" title="Dia anterior">‹</button>
+            <input type="date" id="audit-date" aria-label="Ver um dia" />
+            <button type="button" class="btn btn-sm btn-ghost day-step" data-step="1" aria-label="Próximo dia" title="Próximo dia">›</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-today>Hoje</button>
+            <button type="button" class="btn btn-sm btn-ghost hidden" data-clear>Todas as datas</button>
+          </div>
+        </div>
+        <p class="muted small" id="audit-info" aria-live="polite"></p>
         <div class="table-wrap">
           <table class="table">
             <thead>

@@ -29,7 +29,7 @@ O site é público (qualquer pessoa pode ver o código no GitHub), então **nada
 - Quantidades são números inteiros, nunca negativos.
 - **Nenhuma quantidade muda sem histórico**: a regra exige que cada mudança de estoque venha junto com um registro novo de movimentação, e confere que antes/depois batem com a conta.
 - Saída maior que o estoque é recusada.
-- Movimentações e auditoria **não podem ser editadas nem apagadas** por ninguém, nem pelo administrador.
+- Movimentações e Histórico **não podem ser editadas nem apagadas** por ninguém, nem pelo administrador.
 - Data e hora vêm do servidor, não do computador da pessoa.
 - Qualquer coleção que não esteja nas regras fica bloqueada.
 

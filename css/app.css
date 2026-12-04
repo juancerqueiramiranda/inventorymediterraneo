@@ -496,3 +496,8 @@ input:disabled { background: var(--mist); color: var(--ink-2); }
 .verify-help p { margin: 0 0 0.35rem; color: var(--ink); }
 .verify-help ul { margin: 0; padding-left: 1.1rem; }
 .verify-help li { margin-bottom: 0.25rem; word-break: break-word; }
+
+/* ---------- Filtro por data ---------- */
+.date-filter { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.date-filter input[type="date"] { width: auto; min-height: 38px; padding: 0.35rem 0.6rem; }
+.date-filter .day-step { min-width: 34px; font-size: 1.1rem; padding: 0; }

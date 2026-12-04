@@ -16,14 +16,14 @@ Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, 
 - **Login pelo usuário no padrão `nome.cmed`** ou com a conta Google
 - **Contas com confirmação de e-mail**, recuperação de senha (pelo usuário ou e-mail) e troca de senha
 - **Níveis de acesso** com aprovação de cada pessoa pelo administrador
-- **Auditoria** de exclusões, renomeações e mudanças de acesso
+- **Histórico** de exclusões, renomeações e mudanças de acesso, com busca por data (Movimentações também)
 - Atualiza em tempo real em todos os computadores abertos
 
 ## Níveis de acesso
 
 | Nível | Pode |
 |---|---|
-| **Administrador** | Tudo. Libera contas novas, muda níveis, desativa pessoas e vê a auditoria |
+| **Administrador** | Tudo. Libera contas novas, muda níveis, desativa pessoas e vê o Histórico |
 | **Gestor** | Produtos, grupos e setores, contagem de estoque e exclusões |
 | **Operador** | Cadastra e edita produtos, registra entradas e saídas |
 | **Consulta** | Só visualiza o estoque e o histórico |

@@ -11,7 +11,7 @@ if (window.top !== window.self) {
 }
 
 export const ROLES = {
-  admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver a auditoria.' },
+  admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver o histórico.' },
   gestor: { label: 'Gestor', level: 3, desc: 'Produtos, grupos e setores, ajustes de contagem e exclusões.' },
   operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos e registra entradas e saídas.' },
   leitor: { label: 'Consulta', level: 1, desc: 'Só visualiza o estoque e o histórico.' },
@@ -36,6 +36,8 @@ const state = {
   users: [],
   audit: [],
   listeners: [],
+  day: { movements: null, audit: null },     // { date: 'AAAA-MM-DD', items: [] } quando um dia está escolhido
+  dayUnsub: { movements: null, audit: null },
   profileUnsub: null,
   verifyTimer: null
 };
@@ -656,6 +658,11 @@ function startDataListeners() {
 function stopDataListeners() {
   for (const unsub of state.listeners) unsub();
   state.listeners = [];
+  for (const key of ['movements', 'audit']) {
+    if (state.dayUnsub[key]) state.dayUnsub[key]();
+    state.dayUnsub[key] = null;
+    state.day[key] = null;
+  }
   Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [] });
 }
 
@@ -1062,13 +1069,24 @@ async function saveMovement(event, p, type, qtyInput, noteInput, errorEl) {
 // =====================================================================
 //  Histórico de movimentações
 // =====================================================================
-function renderMovements() {
+function visibleMovements() {
   const term = normalize($('#movement-search').value);
   const type = $('#filter-movement-type').value;
-  const list = state.movements.filter((m) => (!type || m.type === type)
+  const source = state.day.movements ? state.day.movements.items : state.movements;
+  return source.filter((m) => (!type || m.type === type)
     && (!term || normalize(`${m.productName} ${m.byName} ${m.note}`).includes(term)));
+}
+
+function renderMovements() {
+  const list = visibleMovements();
+  const day = state.day.movements;
+  $('#movement-info').textContent = day
+    ? (day.loading ? 'Carregando…' : `${fmtNum(list.length)} ${list.length === 1 ? 'movimentação' : 'movimentações'} em ${fmtDay(day.date)}.`)
+    : 'Mostrando as 300 mais recentes. Escolha uma data para ver tudo de um dia. O histórico não pode ser editado nem apagado.';
   if (!list.length) {
-    clear($('#movement-rows'), h('tr', {}, h('td', { colspan: 7, class: 'empty' }, state.movements.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma movimentação registrada ainda.')));
+    const msg = day ? (day.loading ? 'Carregando…' : 'Nenhuma movimentação neste dia.')
+      : state.movements.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma movimentação registrada ainda.';
+    clear($('#movement-rows'), h('tr', {}, h('td', { colspan: 7, class: 'empty' }, msg)));
     return;
   }
   clear($('#movement-rows'), list.map((m) => h('tr', {},
@@ -1263,19 +1281,80 @@ async function changeUser(u, changes, detail, selectToRevert) {
 }
 
 // =====================================================================
-//  Auditoria
+//  Histórico (coleção audit) e busca por data
 // =====================================================================
+function visibleAudit() {
+  const term = normalize($('#audit-search').value);
+  const source = state.day.audit ? state.day.audit.items : state.audit;
+  return source.filter((a) => !term || normalize(`${a.actorName} ${a.action} ${a.detail}`).includes(term));
+}
+
 function renderAudit() {
   if (state.level < 4) return;
-  if (!state.audit.length) {
-    clear($('#audit-rows'), h('tr', {}, h('td', { colspan: 4, class: 'empty' }, 'Nenhum registro ainda.')));
+  const list = visibleAudit();
+  const day = state.day.audit;
+  $('#audit-info').textContent = day
+    ? (day.loading ? 'Carregando…' : `${fmtNum(list.length)} ${list.length === 1 ? 'registro' : 'registros'} em ${fmtDay(day.date)}.`)
+    : 'Mostrando os 300 mais recentes. Escolha uma data para ver tudo de um dia.';
+  if (!list.length) {
+    const msg = day ? (day.loading ? 'Carregando…' : 'Nenhum registro neste dia.')
+      : state.audit.length ? 'Nada encontrado com essa busca.' : 'Nenhum registro ainda.';
+    clear($('#audit-rows'), h('tr', {}, h('td', { colspan: 4, class: 'empty' }, msg)));
     return;
   }
-  clear($('#audit-rows'), state.audit.map((a) => h('tr', {},
+  clear($('#audit-rows'), list.map((a) => h('tr', {},
     h('td', { class: 'nowrap' }, fmtDateTime(a.at)),
     h('td', {}, a.actorName),
     h('td', {}, a.action),
     h('td', { class: 'muted' }, a.detail))));
+}
+
+function fmtDay(iso) { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
+function isoDay(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; }
+
+// Busca no servidor tudo o que aconteceu no dia escolhido (não só os 300 mais recentes) e acompanha ao vivo.
+function setDay(key, iso) {
+  const collectionName = key === 'audit' ? 'audit' : 'movements';
+  const render = key === 'audit' ? renderAudit : renderMovements;
+  const bar = $(`[data-date-filter="${key === 'audit' ? 'audit' : 'movement'}"]`);
+  if (state.dayUnsub[key]) state.dayUnsub[key]();
+  state.dayUnsub[key] = null;
+  bar.querySelector('input[type=date]').value = iso || '';
+  bar.querySelector('[data-clear]').classList.toggle('hidden', !iso);
+  if (!iso) {
+    state.day[key] = null;
+    render();
+    return;
+  }
+  const [y, m, d] = iso.split('-').map(Number);
+  const start = new Date(y, m - 1, d);
+  const end = new Date(y, m - 1, d + 1);
+  state.day[key] = { date: iso, items: [], loading: true };
+  render();
+  const { F, db } = state.fb;
+  const q = F.query(F.collection(db, collectionName), F.where('at', '>=', start), F.where('at', '<', end), F.orderBy('at', 'desc'), F.limit(2000));
+  state.dayUnsub[key] = F.onSnapshot(q, (snap) => {
+    if (!state.day[key] || state.day[key].date !== iso) return;
+    state.day[key] = { date: iso, items: snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })), loading: false };
+    render();
+  }, reportError);
+}
+
+function bindDateFilter(barKey, key) {
+  const bar = $(`[data-date-filter="${barKey}"]`);
+  const input = bar.querySelector('input[type=date]');
+  input.max = isoDay(new Date());
+  input.addEventListener('change', () => setDay(key, input.value));
+  bar.querySelector('[data-today]').addEventListener('click', () => setDay(key, isoDay(new Date())));
+  bar.querySelector('[data-clear]').addEventListener('click', () => setDay(key, ''));
+  for (const btn of bar.querySelectorAll('.day-step')) {
+    btn.addEventListener('click', () => {
+      const base = input.value ? new Date(`${input.value}T12:00:00`) : new Date();
+      base.setDate(base.getDate() + Number(btn.dataset.step));
+      if (base > new Date()) return;
+      setDay(key, isoDay(base));
+    });
+  }
 }
 
 // =====================================================================
@@ -1343,10 +1422,18 @@ function exportProducts() {
 
 function exportMovements() {
   const rows = [['Data e hora', 'Produto', 'Tipo', 'Quantidade', 'Antes', 'Depois', 'Responsável', 'Observação']];
-  for (const m of state.movements) {
+  for (const m of visibleMovements()) {
     rows.push([fmtDateTime(m.at), m.productName, MOVE_LABEL[m.type] || m.type, m.quantity, m.before, m.after, m.byName, m.note]);
   }
-  downloadCsv(`movimentacoes-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+  const suffix = state.day.movements ? state.day.movements.date : new Date().toISOString().slice(0, 10);
+  downloadCsv(`movimentacoes-${suffix}.csv`, rows);
+}
+
+function exportAudit() {
+  const rows = [['Data e hora', 'Quem', 'O que', 'Detalhe']];
+  for (const a of visibleAudit()) rows.push([fmtDateTime(a.at), a.actorName, a.action, a.detail]);
+  const suffix = state.day.audit ? state.day.audit.date : new Date().toISOString().slice(0, 10);
+  downloadCsv(`historico-${suffix}.csv`, rows);
 }
 
 // =====================================================================
@@ -1418,7 +1505,7 @@ function bindStaticUi() {
     if (document.body.dataset.view === 'app' && target && target !== state.section) showSection(target);
   });
   const initial = location.hash.slice(1);
-  if (initial) state.section = initial;
+  if (initial) state.section = initial === 'auditoria' ? 'historico' : initial;
 
   document.addEventListener('click', (event) => {
     for (const menu of $$('details.more[open]')) if (!menu.contains(event.target)) menu.open = false;
@@ -1455,6 +1542,10 @@ function bindStaticUi() {
   $('#filter-movement-type').addEventListener('change', renderMovements);
   $('#export-products').addEventListener('click', exportProducts);
   $('#export-movements').addEventListener('click', exportMovements);
+  $('#export-audit').addEventListener('click', exportAudit);
+  $('#audit-search').addEventListener('input', debounce(renderAudit, 120));
+  bindDateFilter('movement', 'movements');
+  bindDateFilter('audit', 'audit');
   $('#form-category').addEventListener('submit', (e) => addTaxonomy(e, 'categories', $('#category-name'), 'grupo'));
   $('#form-group').addEventListener('submit', (e) => addTaxonomy(e, 'groups', $('#group-name'), 'setor'));
   $('#form-profile').addEventListener('submit', onSaveProfile);
