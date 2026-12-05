@@ -189,9 +189,10 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   transition: background-color 9999s ease-out 0s;
 }
 
-/* Campo com erro (depois que a pessoa já interagiu) */
-input:user-invalid, select:user-invalid, textarea:user-invalid { border-color: var(--coral); }
-input:user-invalid:focus, select:user-invalid:focus { box-shadow: 0 0 0 4px rgba(210, 72, 63, 0.14); }
+/* Campo com erro: só fica vermelho quando o próprio sistema marca (aria-invalid),
+   e não mais só porque a pessoa clicou no campo e saiu sem digitar. */
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--coral); }
+input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow: 0 0 0 4px rgba(210, 72, 63, 0.14); }
 
 .pass-wrap { position: relative; display: block; }
 .pass-wrap input { padding-right: 5.2rem; }
@@ -1352,3 +1353,10 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
 .reset-card .reset-backup { margin-bottom: 0.5rem; }
 .reset-log { margin-bottom: 0.2rem; }
 .reset-hint { margin: 0 0 1rem 2rem; }
+
+/* Borda azul: aparece com o cursor em cima, some quando ele sai e fica (com brilho) enquanto o campo está ativo */
+input:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), select:hover:not(:disabled):not(:focus):not([aria-invalid="true"]),
+textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:hover:not(:disabled) { border-color: var(--aegean); }
+.check input[type="checkbox"]:hover:not(:disabled) { border-color: var(--aegean); }
+.btn-google:hover:not(:disabled) { border-color: var(--aegean); }
+.date-btn[aria-expanded="true"] { border-color: var(--aegean); }
