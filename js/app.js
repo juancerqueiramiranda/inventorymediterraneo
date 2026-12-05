@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05.4';
+export const APP_VERSION = '2026.12.05.5';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList
@@ -1800,6 +1800,15 @@ function bindStaticUi() {
   for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
   if (isMobileDevice()) $('#login-remember-label').textContent = 'Manter conectado neste aparelho';
   watchKeyboard();
+  // Tema: Auto (segue o aparelho), Claro ou Escuro — fica guardado neste aparelho
+  const syncThemeButtons = () => {
+    const current = window.inventarioTema?.get() || 'auto';
+    for (const btn of $$('[data-theme-option]')) btn.setAttribute('aria-checked', String(btn.dataset.themeOption === current));
+  };
+  for (const btn of $$('[data-theme-option]')) {
+    btn.addEventListener('click', () => { window.inventarioTema?.set(btn.dataset.themeOption); syncThemeButtons(); });
+  }
+  syncThemeButtons();
   window.addEventListener('hashchange', () => {
     const target = location.hash.slice(1);
     if (document.body.dataset.view === 'app' && target && target !== state.section) showSection(target);
