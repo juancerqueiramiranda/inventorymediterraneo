@@ -174,10 +174,12 @@ const pad = (n) => String(n).padStart(2, '0');
 const toIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fromIso = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 
-// Abre um calendário preso a "anchor". value/max em AAAA-MM-DD. onPick(iso) ao escolher.
-export function openCalendar(anchor, { value, max, onPick }) {
+// Abre um calendário preso a "anchor". value/min/max em AAAA-MM-DD. onPick(iso) ao escolher.
+// years: true mostra também « » para pular um ano (útil para validade).
+export function openCalendar(anchor, { value, min, max, years = false, onPick, onClear }) {
   closeCalendar();
   const maxDate = max ? fromIso(max) : null;
+  const minDate = min ? fromIso(min) : null;
   const selected = value ? fromIso(value) : null;
   let view = new Date((selected || maxDate || new Date()).getFullYear(), (selected || maxDate || new Date()).getMonth(), 1);
   let focusDay = selected || maxDate || new Date();
@@ -186,18 +188,24 @@ export function openCalendar(anchor, { value, max, onPick }) {
   const title = h('p', { class: 'cal-title', 'aria-live': 'polite' });
   const prev = h('button', { type: 'button', class: 'cal-nav', 'aria-label': 'Mês anterior' }, '‹');
   const next = h('button', { type: 'button', class: 'cal-nav', 'aria-label': 'Próximo mês' }, '›');
+  const prevYear = years ? h('button', { type: 'button', class: 'cal-nav cal-year', 'aria-label': 'Ano anterior', title: 'Ano anterior' }, '«') : null;
+  const nextYear = years ? h('button', { type: 'button', class: 'cal-nav cal-year', 'aria-label': 'Próximo ano', title: 'Próximo ano' }, '»') : null;
   const grid = h('div', { class: 'cal-grid', role: 'grid' });
-  pop.append(h('div', { class: 'cal-head' }, prev, title, next),
+  append(pop, [h('div', { class: 'cal-head' }, h('span', { class: 'cal-navs' }, prevYear, prev), title, h('span', { class: 'cal-navs' }, next, nextYear)),
     h('div', { class: 'cal-week', 'aria-hidden': 'true' }, WEEKDAYS.map(([s, full]) => h('span', { title: full }, s))),
-    grid);
+    grid,
+    onClear && value ? h('button', { type: 'button', class: 'cal-clear', onclick: () => { closeCalendar(); onClear(); anchor.focus(); } }, 'Limpar data') : null]);
 
   const today = toIso(new Date());
-  const disabled = (d) => maxDate && d > maxDate;
+  const disabled = (d) => (maxDate && d > maxDate) || (minDate && d < minDate);
 
   function render() {
     title.textContent = `${MONTHS[view.getMonth()]} de ${view.getFullYear()}`;
     const nextMonth = new Date(view.getFullYear(), view.getMonth() + 1, 1);
     next.disabled = Boolean(maxDate && nextMonth > maxDate);
+    prev.disabled = Boolean(minDate && new Date(view.getFullYear(), view.getMonth(), 0) < minDate);
+    if (nextYear) nextYear.disabled = Boolean(maxDate && new Date(view.getFullYear() + 1, view.getMonth(), 1) > maxDate);
+    if (prevYear) prevYear.disabled = Boolean(minDate && new Date(view.getFullYear() - 1, view.getMonth() + 1, 0) < minDate);
     const cells = [];
     for (let i = 0; i < view.getDay(); i++) cells.push(h('span', { class: 'cal-empty' }));
     const days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
@@ -237,6 +245,8 @@ export function openCalendar(anchor, { value, max, onPick }) {
 
   prev.addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); });
   next.addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); });
+  prevYear?.addEventListener('click', () => { view = new Date(view.getFullYear() - 1, view.getMonth(), 1); render(); });
+  nextYear?.addEventListener('click', () => { view = new Date(view.getFullYear() + 1, view.getMonth(), 1); render(); });
   pop.addEventListener('keydown', (e) => {
     const keys = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
     if (e.key in keys && e.target.classList.contains('cal-day')) { e.preventDefault(); move(keys[e.key]); }
@@ -401,4 +411,27 @@ export function closeSelectList() {
   openSelect.select.setAttribute('aria-expanded', 'false');
   document.removeEventListener('mousedown', openSelect.outside, true);
   openSelect = null;
+}
+
+// ---------- Vibração leve ao confirmar (Android e iPhone) ----------
+// Android: API de vibração. iPhone (iOS 18 ou mais novo): o interruptor nativo
+// <input type="checkbox" switch> dá um "toque" leve quando é acionado; usamos um invisível.
+// Precisa ser chamado direto no toque da pessoa (não depois de esperar o banco).
+export function haptic(kind = 'leve') {
+  try {
+    if (typeof navigator.vibrate === 'function') {
+      navigator.vibrate(kind === 'erro' ? [30, 60, 30] : 12);
+      return;
+    }
+    const label = document.createElement('label');
+    label.setAttribute('aria-hidden', 'true');
+    label.style.display = 'none';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
+    label.append(input);
+    document.head.append(label);
+    label.click();
+    label.remove();
+  } catch { /* sem vibração neste aparelho */ }
 }

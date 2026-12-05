@@ -364,7 +364,7 @@ export function createDev(ctx) {
 
   async function makeBackup() {
     const { F, db } = state.fb;
-    const names = ['products', 'categories', 'groups', 'movements', 'users', 'audit', 'errors', 'config'];
+    const names = ['products', 'categories', 'groups', 'movements', 'loans', 'users', 'audit', 'errors', 'config'];
     const out = { sistema: 'Inventário Mediterrâneo', versao: ctx.APP_VERSION, geradoEm: new Date().toISOString(), colecoes: {} };
     for (const name of names) {
       const snap = await F.getDocs(F.collection(db, name));
@@ -385,7 +385,7 @@ export function createDev(ctx) {
   //  Reset do sistema (limpar dados de teste antes de entregar)
   // ---------------------------------------------------------------
   const RESET_OPTIONS = [
-    { key: 'estoque', label: 'Produtos e movimentações', collections: ['products', 'movements'], on: true },
+    { key: 'estoque', label: 'Produtos, movimentações e empréstimos', collections: ['products', 'movements', 'loans'], on: true },
     { key: 'cadastros', label: 'Grupos e setores', collections: ['categories', 'groups'], on: true },
     { key: 'historico', label: 'Histórico', collections: ['audit'], on: true },
     { key: 'erros', label: 'Registro de erros', collections: ['errors'], on: true },

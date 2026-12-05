@@ -3,10 +3,11 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05.5';
+export const APP_VERSION = '2026.12.05.6';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
-  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList
+  fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
+  haptic
 } from './ui.js';
 
 // Celular ou tablet (Android, iPhone, iPad): no celular o sistema é só para consulta rápida, sem baixar o app.
@@ -47,6 +48,11 @@ const state = {
   movements: [],
   users: [],
   audit: [],
+  loans: [],
+  stockFilter: '',     // atalho da busca: '', 'falta', 'baixo', 'cheio', 'validade'
+  loanFilter: 'aberto',
+  quick: null,         // entrada/saída rápida aberta no celular: { id, type, qty }
+  report: { month: null, items: null, loading: false, key: '' },
   listeners: [],
   realLevel: 0,        // nível de verdade (o servidor usa este)
   viewAs: null,        // Dev vendo a tela como outro nível (só visual)
@@ -758,6 +764,17 @@ function startDataListeners() {
   listen(F.query(F.collection(db, 'categories'), F.orderBy('name')), 'categories', renderAll);
   listen(F.query(F.collection(db, 'groups'), F.orderBy('name')), 'groups', renderAll);
   listen(F.query(F.collection(db, 'movements'), F.orderBy('at', 'desc'), F.limit(300)), 'movements', renderAll);
+  // Empréstimos: se as regras novas do banco ainda não foram publicadas, a leitura é recusada;
+  // nesse caso a aba avisa em vez de mostrar erro para todo mundo.
+  state.loansBlocked = false;
+  state.listeners.push(F.onSnapshot(F.query(F.collection(db, 'loans'), F.orderBy('at', 'desc'), F.limit(500)), (snap) => {
+    state.loansBlocked = false;
+    state.loans = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderLoans(); renderDashboard();
+  }, (error) => {
+    if (error?.code === 'permission-denied') { state.loansBlocked = true; state.loans = []; renderLoans(); return; }
+    reportError(error, 'leitura de loans');
+  }));
   if (state.realLevel >= 4) {
     listen(F.query(F.collection(db, 'users'), F.orderBy('createdAt', 'desc')), 'users', () => { renderUsers(); renderPendingBadge(); });
     listen(F.query(F.collection(db, 'audit'), F.orderBy('at', 'desc'), F.limit(300)), 'audit', renderAudit);
@@ -775,7 +792,8 @@ function stopDataListeners() {
     state.dayUnsub[key] = null;
     state.day[key] = null;
   }
-  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [], errors: [] });
+  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [], errors: [], loans: [], quick: null });
+  state.report = { month: null, items: null, loading: false, key: '' };
 }
 
 function stopListeners() {
@@ -789,6 +807,25 @@ const nameOf = (list, id) => list.find((item) => item.id === id)?.name || '';
 const catName = (id) => nameOf(state.categories, id);
 const groupName = (id) => nameOf(state.groups, id);
 const myName = () => (state.profile?.name || state.user?.displayName || state.user?.email || 'Usuário').slice(0, 80);
+
+// ---------- Validade ----------
+const EXPIRY_WARN_DAYS = 30; // avisa quando faltar isso ou menos para vencer
+function daysUntil(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(y, m - 1, d) - today) / 86400000);
+}
+function expiryInfo(p) {
+  if (!p.expiresAt) return null;
+  const days = daysUntil(p.expiresAt);
+  if (days < 0) return { tone: 'out', days, label: `Vencido em ${fmtDay(p.expiresAt)}` };
+  if (days === 0) return { tone: 'out', days, label: 'Vence hoje' };
+  if (days <= EXPIRY_WARN_DAYS) return { tone: 'low', days, label: days === 1 ? 'Vence amanhã' : `Vence em ${days} dias` };
+  return { tone: 'ok', days, label: `Válido até ${fmtDay(p.expiresAt)}` };
+}
+// Produto com estoque que já venceu ou vence logo
+const needsExpiryCare = (p) => (Number(p.quantity) || 0) > 0 && ['out', 'low'].includes(expiryInfo(p)?.tone);
+const cardsMode = () => window.matchMedia('(max-width: 720px)').matches;
 
 function stockStatus(p) {
   const qty = Number(p.quantity) || 0;
@@ -893,6 +930,8 @@ function showSection(section) {
     if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
   }
   setMenu(false);
+  $('#menu-export').classList.toggle('hidden', !EXPORTS[section]);
+  if (section === 'relatorio') loadReport();
   if (location.hash !== `#${section}`) history.replaceState(null, '', `#${section}`);
 }
 
@@ -902,6 +941,8 @@ function renderAll() {
   renderProducts();
   renderMovements();
   renderTaxonomy();
+  renderLoans();
+  state.report.stale = true; // o relatório recarrega na próxima vez que abrir
 }
 
 // =====================================================================
@@ -1004,7 +1045,7 @@ function renderDashboard() {
 
   const stat = (label, value, tone, section) => h('button', {
     type: 'button', class: `stat ${tone || ''}`, onclick: () => {
-      if (section === 'low') { $('#filter-low').checked = true; renderProducts(); showSection('produtos'); }
+      if (section === 'low') { state.stockFilter = 'baixo'; renderProducts(); showSection('produtos'); }
       else showSection(section);
     }
   }, h('span', { class: 'stat-value' }, fmtNum(value)), h('span', { class: 'stat-label' }, label));
@@ -1021,6 +1062,32 @@ function renderDashboard() {
         h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, [catName(p.categoryId), p.location].filter(Boolean).join(' · ') || 'Sem grupo')),
         tide(p)))
     : h('li', { class: 'empty' }, state.products.length ? 'Tudo acima do estoque mínimo.' : 'Nenhum produto cadastrado ainda.'));
+
+  // Validade: vencidos e vencendo (só o que ainda tem em estoque)
+  const expiring = state.products.filter(needsExpiryCare).sort((a, b) => daysUntil(a.expiresAt) - daysUntil(b.expiresAt));
+  $('#expiry-panel').classList.toggle('hidden', !state.products.some((p) => p.expiresAt));
+  clear($('#expiry-list'), expiring.length
+    ? expiring.slice(0, 8).map((p) => {
+        const info = expiryInfo(p);
+        return h('li', {},
+          h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, `${fmtNum(p.quantity)} ${p.unit || 'un'} em estoque`)),
+          h('span', { class: `exp-badge ${info.tone}` }, info.label));
+      })
+    : h('li', { class: 'empty' }, `Nada vencido nem vencendo nos próximos ${EXPIRY_WARN_DAYS} dias.`));
+
+  // Empréstimos atrasados
+  const late = state.loans.filter((l) => loanState(l) === 'atrasado');
+  const notice = $('#loans-notice');
+  notice.classList.toggle('hidden', !late.length);
+  if (late.length) {
+    clear(notice,
+      h('span', {}, h('strong', {}, late.length === 1 ? '1 empréstimo atrasado.' : `${late.length} empréstimos atrasados.`),
+        ' Já passou da data de devolução.'),
+      h('span', { class: 'notice-go' }, 'Ver empréstimos'));
+  }
+  const badge = $('#loans-badge');
+  badge.textContent = late.length;
+  badge.classList.toggle('hidden', !late.length);
 
   const recent = state.movements.slice(0, 8);
   clear($('#recent-list'), recent.length
@@ -1072,17 +1139,41 @@ function filteredProducts() {
   const term = normalize($('#product-search').value);
   const cat = $('#filter-category').value;
   const grp = $('#filter-group').value;
-  const lowOnly = $('#filter-low').checked;
   return state.products.filter((p) => {
     if (cat && p.categoryId !== cat) return false;
     if (grp && p.groupId !== grp) return false;
-    if (lowOnly && stockStatus(p) === 'ok') return false;
+    if (!matchesStock(p, state.stockFilter)) return false;
     if (!term) return true;
     return normalize(`${p.name} ${p.code} ${p.location} ${catName(p.categoryId)} ${groupName(p.groupId)}`).includes(term);
   });
 }
 
+function matchesStock(p, filter) {
+  if (!filter) return true;
+  const status = stockStatus(p);
+  if (filter === 'falta') return status === 'out';
+  if (filter === 'baixo') return status !== 'ok';
+  if (filter === 'cheio') return status === 'ok';
+  if (filter === 'validade') return needsExpiryCare(p);
+  return true;
+}
+
+// Atalhos de estoque embaixo da busca, com quantos produtos há em cada um
+function renderStockChips() {
+  for (const chip of $$('#stock-chips .chip')) {
+    const key = chip.dataset.stock;
+    chip.setAttribute('aria-pressed', String(key === state.stockFilter));
+    const counter = chip.querySelector('.chip-count');
+    if (counter) {
+      const n = state.products.filter((p) => matchesStock(p, key)).length;
+      counter.textContent = n ? fmtNum(n) : '';
+    }
+    if (key === 'validade') chip.classList.toggle('hidden', !state.products.some((p) => p.expiresAt) && state.stockFilter !== 'validade');
+  }
+}
+
 function renderProducts() {
+  renderStockChips();
   const list = filteredProducts();
   $('#product-count').textContent = list.length === state.products.length
     ? `${fmtNum(list.length)} ${list.length === 1 ? 'produto' : 'produtos'}`
@@ -1099,15 +1190,17 @@ function renderProducts() {
   clear($('#product-rows'), list.map((p) => {
     const actions = [];
     if (state.level >= 2) {
+      const go = (type) => (cardsMode() ? openQuick(p, type) : openMovement(p, type));
       actions.push(
-        h('button', { type: 'button', class: 'btn btn-sm btn-in', onclick: () => openMovement(p, 'entrada') }, 'Entrada'),
-        h('button', { type: 'button', class: 'btn btn-sm btn-out', onclick: () => openMovement(p, 'saida'), disabled: !p.quantity }, 'Saída'));
+        h('button', { type: 'button', class: 'btn btn-sm btn-in', onclick: () => go('entrada') }, 'Entrada'),
+        h('button', { type: 'button', class: 'btn btn-sm btn-out', onclick: () => go('saida'), disabled: !p.quantity }, 'Saída'));
       if (state.level >= 3) {
         const menu = h('details', { class: 'more' },
           h('summary', { class: 'btn btn-sm btn-ghost', 'aria-label': `Mais ações para ${p.name}` }, 'Mais'),
           h('div', { class: 'more-menu', role: 'menu' },
             h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openProductForm(p); } }, 'Editar'),
             h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openMovement(p, 'ajuste'); } }, 'Contagem de estoque'),
+            h('button', { type: 'button', role: 'menuitem', disabled: !p.quantity, onclick: () => { menu.open = false; openLoanForm(p); } }, 'Emprestar'),
             h('button', { type: 'button', role: 'menuitem', class: 'danger', onclick: () => { menu.open = false; deleteProduct(p); } }, 'Excluir')));
         actions.push(menu);
       } else {
@@ -1115,15 +1208,73 @@ function renderProducts() {
       }
     }
     const meta = [catName(p.categoryId), groupName(p.groupId), p.location].filter(Boolean).join(' · ');
-    return h('tr', { class: `row-${stockStatus(p)}` },
+    const exp = expiryInfo(p);
+    const quickOpen = state.quick?.id === p.id && cardsMode() && state.level >= 2;
+    return h('tr', { class: `row-${stockStatus(p)}${quickOpen ? ' has-quick' : ''}` },
       h('td', {}, h('strong', { class: 'cell-title' }, p.name), p.code ? h('span', { class: 'cell-sub' }, p.code) : null,
-        meta ? h('span', { class: 'cell-sub show-sm' }, meta) : null),
+        meta ? h('span', { class: 'cell-sub show-sm' }, meta) : null,
+        exp ? h('span', { class: `exp-badge ${exp.tone}${(Number(p.quantity) || 0) === 0 ? ' faded' : ''}` }, exp.label) : null),
       h('td', { class: 'hide-sm' }, catName(p.categoryId) || h('span', { class: 'muted' }, '—')),
       h('td', { class: 'hide-sm' }, groupName(p.groupId) || h('span', { class: 'muted' }, '—')),
       h('td', { class: 'hide-sm' }, p.location || h('span', { class: 'muted' }, '—')),
       h('td', { class: 'col-qty' }, tide(p)),
-      h('td', { class: 'col-actions' }, h('div', { class: 'row-actions' }, actions)));
+      h('td', { class: 'col-actions' }, h('div', { class: 'row-actions' }, actions)),
+      quickOpen ? quickPanel(p) : null);
   }));
+}
+
+// ---------- Entrada/saída rápida (celular): − 1 + e confirmar, sem abrir janela ----------
+function openQuick(p, type) {
+  state.quick = state.quick?.id === p.id && state.quick.type === type ? null : { id: p.id, type, qty: 1 };
+  renderProducts();
+  if (state.quick) requestAnimationFrame(() => $('.quick-go')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+
+function quickPanel(p) {
+  const q = state.quick;
+  const isOut = q.type === 'saida';
+  const max = isOut ? (Number(p.quantity) || 0) : 1000000000;
+  if (q.qty > max) q.qty = Math.max(1, max);
+  const input = h('input', { type: 'number', min: 1, max, step: 1, inputmode: 'numeric', value: q.qty, class: 'quick-qty', 'aria-label': 'Quantidade' });
+  const go = h('button', { type: 'button', class: `btn quick-go ${isOut ? 'btn-out-solid' : 'btn-in-solid'}` });
+  const sync = () => {
+    const n = intOrNull(input.value) || 0;
+    go.textContent = `${isOut ? 'Tirar' : 'Pôr'} ${fmtNum(n)} ${p.unit || 'un'}`;
+    go.disabled = !n || n > max;
+  };
+  const set = (n) => { const v = Math.max(1, Math.min(max, n)); input.value = v; q.qty = v; sync(); };
+  input.addEventListener('input', () => { q.qty = intOrNull(input.value) || 1; sync(); });
+  go.addEventListener('click', () => {
+    const n = intOrNull(input.value);
+    if (!n) return;
+    haptic();
+    busy(go, async () => {
+      try {
+        await registerMovement(p, q.type, n, '');
+        state.quick = null;
+        toast(isOut ? `Saída de ${fmtNum(n)} ${p.unit || 'un'} registrada.` : `Entrada de ${fmtNum(n)} ${p.unit || 'un'} registrada.`, 'success');
+        renderProducts();
+      } catch (error) {
+        haptic('erro');
+        toast(friendlyError(error), 'error');
+      }
+    });
+  });
+  sync();
+  return h('td', { class: 'col-quick' },
+    h('div', { class: `quick quick-${q.type}` },
+      h('div', { class: 'quick-head' },
+        h('span', { class: 'quick-title' }, isOut ? 'Saída rápida' : 'Entrada rápida'),
+        h('button', { type: 'button', class: 'link', onclick: () => { state.quick = null; renderProducts(); openMovement(p, q.type); } }, 'Anotar detalhes'),
+        h('button', { type: 'button', class: 'icon-btn quick-close', 'aria-label': 'Fechar', onclick: () => { state.quick = null; renderProducts(); } }, '✕')),
+      h('div', { class: 'quick-row' },
+        h('button', { type: 'button', class: 'btn quick-step', 'aria-label': 'Menos um', onclick: () => { haptic(); set((intOrNull(input.value) || 1) - 1); } }, '−'),
+        input,
+        h('button', { type: 'button', class: 'btn quick-step', 'aria-label': 'Mais um', onclick: () => { haptic(); set((intOrNull(input.value) || 0) + 1); } }, '+'),
+        go),
+      h('div', { class: 'quick-presets' },
+        [5, 10, 20].map((n) => h('button', { type: 'button', class: 'chip', disabled: n > max, onclick: () => set(n) }, String(n))),
+        isOut && max > 1 ? h('button', { type: 'button', class: 'chip', onclick: () => set(max) }, `Tudo (${fmtNum(max)})`) : null)));
 }
 
 function openProductForm(product = null) {
@@ -1139,8 +1290,15 @@ function openProductForm(product = null) {
     quantity: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: editing ? p.quantity : 0, disabled: editing, inputmode: 'numeric' }),
     min: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: p.minQuantity ?? 0, inputmode: 'numeric' }),
     location: h('input', { type: 'text', maxlength: 80, value: p.location || '', placeholder: 'Ex.: Almoxarifado, prateleira 2' }),
-    notes: h('textarea', { maxlength: 500, rows: 2 }, p.notes || '')
+    notes: h('textarea', { maxlength: 500, rows: 2 }, p.notes || ''),
+    hasExpiry: h('input', { type: 'checkbox', checked: Boolean(p.expiresAt) }),
+    made: dateInput(p.madeAt, { label: 'Escolher data', max: isoDay(new Date()) }),
+    expires: dateInput(p.expiresAt, { label: 'Escolher data' })
   };
+  const expiryBox = h('div', { class: `expiry-box span-2${p.expiresAt ? '' : ' hidden'}` },
+    field('Fabricado em', inputs.made.wrap, 'Opcional'),
+    field('Válido até', inputs.expires.wrap, `Avisa ${EXPIRY_WARN_DAYS} dias antes de vencer.`));
+  inputs.hasExpiry.addEventListener('change', () => expiryBox.classList.toggle('hidden', !inputs.hasExpiry.checked));
   const errorEl = h('p', { class: 'form-error', role: 'alert' });
   const noTaxonomy = !state.categories.length && !state.groups.length;
 
@@ -1153,6 +1311,8 @@ function openProductForm(product = null) {
     field(editing ? 'Quantidade atual' : 'Quantidade inicial', inputs.quantity, editing ? 'Para mudar, use Entrada, Saída ou Contagem.' : null),
     field('Estoque mínimo', inputs.min, 'Abaixo disso o produto aparece em "Precisam de reposição".'),
     h('div', { class: 'span-2' }, field('Onde fica', inputs.location)),
+    h('label', { class: 'check expiry-toggle span-2' }, inputs.hasExpiry, h('span', {}, 'Este produto tem validade')),
+    expiryBox,
     h('div', { class: 'span-2' }, field('Observações', inputs.notes)),
     noTaxonomy ? h('p', { class: 'muted small span-2' }, state.level >= 3 ? 'Dica: crie grupos e setores em "Grupos e setores" para organizar melhor.' : 'Ainda não há grupos nem setores. Um gestor pode criá-los.') : null,
     h('div', { class: 'span-2' }, errorEl),
@@ -1176,6 +1336,11 @@ async function saveProduct(event, product, inputs, errorEl) {
   const quantity = product ? product.quantity : intOrNull(inputs.quantity.value);
   if (!name) { errorEl.textContent = 'Dê um nome ao produto.'; return; }
   if (quantity === null || minQuantity === null) { errorEl.textContent = 'Quantidades precisam ser números inteiros, de 0 para cima.'; return; }
+  const withExpiry = inputs.hasExpiry.checked;
+  const madeAt = withExpiry ? inputs.made.input.value : '';
+  const expiresAt = withExpiry ? inputs.expires.input.value : '';
+  if (withExpiry && !expiresAt) { errorEl.textContent = 'Escolha até quando o produto é válido (ou desmarque "tem validade").'; return; }
+  if (madeAt && expiresAt && madeAt > expiresAt) { errorEl.textContent = 'A data de fabricação está depois da validade.'; return; }
 
   const dup = state.products.find((p) => p.id !== product?.id && normalize(p.name) === normalize(name));
   if (dup && !product) {
@@ -1196,6 +1361,8 @@ async function saveProduct(event, product, inputs, errorEl) {
     updatedAt: F.serverTimestamp(),
     updatedBy: state.user.uid
   };
+  // Só manda os campos de validade quando são usados (ou para apagar uma validade que existia)
+  if (withExpiry || product?.expiresAt || product?.madeAt) Object.assign(data, { madeAt, expiresAt });
 
   await busy(event.submitter, async () => {
     try {
@@ -1297,9 +1464,193 @@ async function saveMovement(event, p, type, qtyInput, noteInput, errorEl) {
   event.preventDefault();
   errorEl.textContent = '';
   const n = intOrNull(qtyInput.value);
-  if (n === null || (type !== 'ajuste' && n === 0)) { errorEl.textContent = 'Digite uma quantidade válida.'; return; }
-  const { F, db } = state.fb;
+  if (n === null || (type !== 'ajuste' && n === 0)) { haptic('erro'); errorEl.textContent = 'Digite uma quantidade válida.'; return; }
+  haptic();
 
+  await busy(event.submitter, async () => {
+    try {
+      await registerMovement(p, type, n, noteInput.value);
+      closeModal();
+      toast(type === 'entrada' ? 'Entrada registrada.' : type === 'saida' ? 'Saída registrada.' : 'Contagem registrada.', 'success');
+    } catch (error) {
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
+// Grava a movimentação e o novo estoque juntos (o banco recusa um sem o outro)
+async function registerMovement(p, type, n, note) {
+  const { F, db } = state.fb;
+  await F.runTransaction(db, async (tx) => {
+    const ref = F.doc(db, 'products', p.id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw Object.assign(new Error('gone'), { userMessage: 'Este produto foi excluído.' });
+    const before = Number(snap.data().quantity) || 0;
+    const after = type === 'entrada' ? before + n : type === 'saida' ? before - n : n;
+    if (after < 0) throw Object.assign(new Error('neg'), { userMessage: `Não dá para tirar ${n}: só há ${before} em estoque.` });
+    if (type === 'ajuste' && after === before) throw Object.assign(new Error('same'), { userMessage: 'A contagem é igual ao estoque atual. Nada a ajustar.' });
+    const movRef = F.doc(F.collection(db, 'movements'));
+    tx.set(movRef, {
+      productId: p.id, productName: snap.data().name, type, quantity: n, before, after,
+      note: String(note || '').trim().slice(0, 200), by: state.user.uid, byName: myName(), at: F.serverTimestamp()
+    });
+    tx.update(ref, { quantity: after, lastMovementId: movRef.id, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+  });
+}
+
+// Campo de data com o calendário do sistema (guarda AAAA-MM-DD num campo escondido)
+function dateInput(value, { label = 'Escolher data', min, max } = {}) {
+  const input = h('input', { type: 'hidden', value: value || '' });
+  const text = h('span', { class: 'date-btn-label' });
+  const btn = h('button', { type: 'button', class: 'date-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, calendarIcon(), text);
+  const sync = () => {
+    text.textContent = input.value ? fmtDay(input.value) : label;
+    btn.classList.toggle('has-value', Boolean(input.value));
+  };
+  const set = (iso) => { input.value = iso || ''; sync(); input.dispatchEvent(new Event('change')); };
+  btn.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (btn.getAttribute('aria-expanded') === 'true') { closeCalendar(); return; }
+    openCalendar(btn, { value: input.value, min, max, years: true, onPick: set, onClear: () => set('') });
+  });
+  sync();
+  return { wrap: h('div', { class: 'date-field' }, btn, input), input, set };
+}
+
+function calendarIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  const rect = document.createElementNS(ns, 'rect');
+  for (const [k, v] of Object.entries({ x: 3, y: 4.5, width: 14, height: 12.5, rx: 2.5 })) rect.setAttribute(k, v);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M3 8.5h14M7 2.8v3.4M13 2.8v3.4');
+  svg.append(rect, path);
+  return svg;
+}
+
+// =====================================================================
+//  Empréstimos (projetor, caixa de som, notebook…)
+// =====================================================================
+function loanState(l) {
+  if (l.status === 'devolvido') return 'devolvido';
+  const days = daysUntil(l.dueDate);
+  if (days < 0) return 'atrasado';
+  if (days === 0) return 'hoje';
+  return 'aberto';
+}
+
+function visibleLoans() {
+  const term = normalize($('#loan-search').value);
+  return state.loans.filter((l) => {
+    const st = loanState(l);
+    if (state.loanFilter === 'aberto' && st === 'devolvido') return false;
+    if (state.loanFilter === 'atrasado' && st !== 'atrasado') return false;
+    if (state.loanFilter === 'devolvido' && st !== 'devolvido') return false;
+    return !term || normalize(`${l.productName} ${l.borrower} ${l.note}`).includes(term);
+  }).sort((a, b) => {
+    const open = (l) => (l.status === 'devolvido' ? 1 : 0);
+    return open(a) - open(b) || (open(a) ? 0 : String(a.dueDate).localeCompare(String(b.dueDate)));
+  });
+}
+
+function renderLoans() {
+  const open = state.loans.filter((l) => l.status !== 'devolvido');
+  const late = open.filter((l) => loanState(l) === 'atrasado');
+  for (const chip of $$('#loan-chips .chip')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.loan === state.loanFilter));
+    const counter = chip.querySelector('.chip-count');
+    if (counter) counter.textContent = chip.dataset.loan === 'aberto' ? (open.length || '') : (late.length || '');
+  }
+  $('#new-loan').disabled = Boolean(state.loansBlocked);
+  if (state.loansBlocked) {
+    clear($('#loan-rows'), h('tr', {}, h('td', { colspan: 6, class: 'empty' },
+      state.realLevel >= 5
+        ? 'Os empréstimos ainda não foram liberados no banco: publique o arquivo firestore.rules atualizado no Firebase (Firestore → Regras).'
+        : 'Os empréstimos ainda estão sendo ativados. Tente de novo mais tarde.')));
+    return;
+  }
+  const list = visibleLoans();
+  if (!list.length) {
+    const msg = !state.loans.length
+      ? (state.level >= 2 ? 'Nenhum empréstimo ainda. Use "Novo empréstimo" ou o "Mais" de um produto.' : 'Nenhum empréstimo registrado.')
+      : state.loanFilter === 'atrasado' ? 'Nenhum empréstimo atrasado.' : 'Nenhum empréstimo com esse filtro.';
+    clear($('#loan-rows'), h('tr', {}, h('td', { colspan: 6, class: 'empty' }, msg)));
+    return;
+  }
+  clear($('#loan-rows'), list.map((l) => {
+    const st = loanState(l);
+    const days = daysUntil(l.dueDate);
+    const tag = st === 'devolvido'
+      ? h('span', { class: 'loan-tag done' }, `Devolvido em ${fmtDate(l.returnedAt)}`)
+      : st === 'atrasado'
+        ? h('span', { class: 'loan-tag late' }, Math.abs(days) === 1 ? 'Atrasado 1 dia' : `Atrasado ${Math.abs(days)} dias`)
+        : st === 'hoje'
+          ? h('span', { class: 'loan-tag today' }, 'Devolver hoje')
+          : h('span', { class: 'loan-tag ok' }, days === 1 ? 'Devolver amanhã' : `Faltam ${days} dias`);
+    const action = st !== 'devolvido' && state.level >= 2
+      ? h('button', { type: 'button', class: 'btn btn-sm btn-in', onclick: () => returnLoan(l) }, 'Marcar devolvido')
+      : null;
+    return h('tr', { class: st === 'atrasado' ? 'row-late' : st === 'devolvido' ? 'row-done' : '' },
+      h('td', { class: 'card-title' },
+        h('span', { class: 'card-title-text' }, l.productName),
+        h('span', { class: 'loan-qty' }, `${fmtNum(l.quantity)} ${l.unit || 'un'}`)),
+      h('td', { 'data-label': 'Com quem' }, h('span', { class: 'stack-cell' }, h('strong', {}, l.borrower), l.note ? h('span', { class: 'cell-sub' }, l.note) : null)),
+      h('td', { 'data-label': 'Saiu em', class: 'nowrap' }, h('span', { class: 'stack-cell' }, fmtDate(l.at), h('span', { class: 'cell-sub' }, `por ${l.byName}`))),
+      h('td', { 'data-label': 'Devolver até', class: 'nowrap' }, fmtDay(l.dueDate)),
+      h('td', { 'data-label': 'Situação' }, tag),
+      h('td', { class: 'col-actions' }, action));
+  }));
+}
+
+function openLoanForm(product = null) {
+  if (state.level < 2) return;
+  const available = state.products.filter((p) => (Number(p.quantity) || 0) > 0);
+  if (!available.length) { toast('Nenhum produto com estoque para emprestar.', 'error'); return; }
+  const pick = selectEl({ required: true },
+    [{ value: '', label: 'Escolha o item' }, ...available.map((p) => ({ value: p.id, label: `${p.name} (${fmtNum(p.quantity)} ${p.unit || 'un'})` }))],
+    product?.id || '');
+  const qty = h('input', { type: 'number', min: 1, step: 1, value: 1, required: true, inputmode: 'numeric' });
+  const borrower = h('input', { type: 'text', maxlength: 80, required: true, placeholder: 'Ex.: Prof. Ana, sala 3B', autocomplete: 'off' });
+  const inAWeek = new Date(); inAWeek.setDate(inAWeek.getDate() + 7);
+  const due = dateInput(isoDay(inAWeek), { min: isoDay(new Date()) });
+  const note = h('input', { type: 'text', maxlength: 200, placeholder: 'Ex.: com cabo HDMI e controle' });
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const syncMax = () => {
+    const p = state.products.find((x) => x.id === pick.value);
+    qty.max = p ? p.quantity : '';
+  };
+  pick.addEventListener('change', syncMax);
+  syncMax();
+
+  const form = h('form', { class: 'stack-form', novalidate: true, onsubmit: (e) => saveLoan(e, { pick, qty, borrower, due, note }, errorEl) },
+    field('Item', pick),
+    h('div', { class: 'grid-2' }, field('Quantidade', qty), field('Devolver até', due.wrap)),
+    field('Com quem vai ficar', borrower),
+    field('Observação', note),
+    h('p', { class: 'muted small' }, 'O item sai do estoque agora e volta quando você marcar "Devolvido".'),
+    errorEl,
+    h('div', { class: 'modal-actions' },
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'),
+      h('button', { type: 'submit', class: 'btn btn-primary' }, 'Registrar empréstimo')));
+  openModal({ title: 'Novo empréstimo', body: form });
+}
+
+async function saveLoan(event, f, errorEl) {
+  event.preventDefault();
+  errorEl.textContent = '';
+  const p = state.products.find((x) => x.id === f.pick.value);
+  const n = intOrNull(f.qty.value);
+  const borrower = f.borrower.value.trim();
+  const dueDate = f.due.input.value;
+  const fail = (msg) => { haptic('erro'); errorEl.textContent = msg; };
+  if (!p) return fail('Escolha o item.');
+  if (!n) return fail('Digite uma quantidade válida.');
+  if (!borrower) return fail('Diga com quem o item vai ficar.');
+  if (!dueDate) return fail('Escolha a data de devolução.');
+  haptic();
+  const { F, db } = state.fb;
   await busy(event.submitter, async () => {
     try {
       await F.runTransaction(db, async (tx) => {
@@ -1307,22 +1658,202 @@ async function saveMovement(event, p, type, qtyInput, noteInput, errorEl) {
         const snap = await tx.get(ref);
         if (!snap.exists()) throw Object.assign(new Error('gone'), { userMessage: 'Este produto foi excluído.' });
         const before = Number(snap.data().quantity) || 0;
-        const after = type === 'entrada' ? before + n : type === 'saida' ? before - n : n;
-        if (after < 0) throw Object.assign(new Error('neg'), { userMessage: `Não dá para tirar ${n}: só há ${before} em estoque.` });
-        if (type === 'ajuste' && after === before) throw Object.assign(new Error('same'), { userMessage: 'A contagem é igual ao estoque atual. Nada a ajustar.' });
+        const after = before - n;
+        if (after < 0) throw Object.assign(new Error('neg'), { userMessage: `Só há ${before} em estoque.` });
         const movRef = F.doc(F.collection(db, 'movements'));
+        const loanRef = F.doc(F.collection(db, 'loans'));
         tx.set(movRef, {
-          productId: p.id, productName: snap.data().name, type, quantity: n, before, after,
-          note: noteInput.value.trim().slice(0, 200), by: state.user.uid, byName: myName(), at: F.serverTimestamp()
+          productId: p.id, productName: snap.data().name, type: 'saida', quantity: n, before, after,
+          note: `Empréstimo: ${borrower} (devolver até ${fmtDay(dueDate)})`.slice(0, 200),
+          by: state.user.uid, byName: myName(), at: F.serverTimestamp()
         });
         tx.update(ref, { quantity: after, lastMovementId: movRef.id, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+        tx.set(loanRef, {
+          productId: p.id, productName: snap.data().name, unit: snap.data().unit || 'un', quantity: n,
+          borrower, dueDate, note: f.note.value.trim().slice(0, 200), status: 'aberto', movementId: movRef.id,
+          by: state.user.uid, byName: myName(), at: F.serverTimestamp()
+        });
       });
       closeModal();
-      toast(type === 'entrada' ? 'Entrada registrada.' : type === 'saida' ? 'Saída registrada.' : 'Contagem registrada.', 'success');
+      toast('Empréstimo registrado.', 'success');
+      if (state.section !== 'emprestimos') showSection('emprestimos');
     } catch (error) {
+      haptic('erro');
       errorEl.textContent = friendlyError(error);
     }
   });
+}
+
+async function returnLoan(l) {
+  if (state.level < 2) return;
+  const ok = await confirmDialog({
+    title: 'Confirmar devolução',
+    message: `${l.borrower} devolveu ${fmtNum(l.quantity)} ${l.unit || 'un'} de "${l.productName}"? O item volta para o estoque.`,
+    confirmLabel: 'Sim, foi devolvido'
+  });
+  if (!ok) return;
+  haptic();
+  const { F, db } = state.fb;
+  try {
+    await F.runTransaction(db, async (tx) => {
+      const loanRef = F.doc(db, 'loans', l.id);
+      const loanSnap = await tx.get(loanRef);
+      if (!loanSnap.exists() || loanSnap.data().status !== 'aberto') throw Object.assign(new Error('done'), { userMessage: 'Este empréstimo já foi marcado como devolvido.' });
+      const ref = F.doc(db, 'products', l.productId);
+      const snap = await tx.get(ref);
+      const changes = { status: 'devolvido', returnedAt: F.serverTimestamp(), returnedBy: state.user.uid, returnedByName: myName() };
+      if (snap.exists()) {
+        const before = Number(snap.data().quantity) || 0;
+        const movRef = F.doc(F.collection(db, 'movements'));
+        tx.set(movRef, {
+          productId: l.productId, productName: snap.data().name, type: 'entrada', quantity: l.quantity, before, after: before + l.quantity,
+          note: `Devolução: ${l.borrower}`.slice(0, 200), by: state.user.uid, byName: myName(), at: F.serverTimestamp()
+        });
+        tx.update(ref, { quantity: before + l.quantity, lastMovementId: movRef.id, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+        changes.returnMovementId = movRef.id;
+      }
+      tx.update(loanRef, changes);
+    });
+    toast('Devolução registrada. O item voltou para o estoque.', 'success');
+  } catch (error) {
+    haptic('erro');
+    toast(friendlyError(error), 'error');
+  }
+}
+
+function exportLoans() {
+  const rows = [['Item', 'Quantidade', 'Unidade', 'Com quem', 'Saiu em', 'Registrado por', 'Devolver até', 'Situação', 'Devolvido em', 'Observação']];
+  const labels = { aberto: 'Em aberto', hoje: 'Devolver hoje', atrasado: 'Atrasado', devolvido: 'Devolvido' };
+  for (const l of visibleLoans()) {
+    rows.push([l.productName, l.quantity, l.unit || 'un', l.borrower, fmtDateTime(l.at), l.byName, fmtDay(l.dueDate),
+      labels[loanState(l)], l.returnedAt ? fmtDateTime(l.returnedAt) : '', l.note]);
+  }
+  downloadCsv(`emprestimos-${isoDay(new Date())}.csv`, rows);
+}
+
+// =====================================================================
+//  Relatório do mês
+// =====================================================================
+const MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const monthLabel = (d) => `${MONTH_NAMES[d.getMonth()]} de ${d.getFullYear()}`;
+const thisMonth = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); };
+
+async function loadReport() {
+  if (!state.report.month) state.report.month = thisMonth();
+  const start = state.report.month;
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+  const key = isoDay(start);
+  if (state.report.key === key && state.report.items && !state.report.stale) { renderReport(); return; }
+  Object.assign(state.report, { key, items: null, loading: true, failed: false, stale: false });
+  renderReport();
+  try {
+    const { F, db } = state.fb;
+    const snap = await F.getDocs(F.query(F.collection(db, 'movements'),
+      F.where('at', '>=', start), F.where('at', '<', end), F.orderBy('at', 'desc'), F.limit(5000)));
+    if (state.report.key !== key) return;
+    Object.assign(state.report, { items: snap.docs.map((d) => ({ id: d.id, ...d.data() })), loading: false });
+  } catch (error) {
+    if (state.report.key !== key) return;
+    Object.assign(state.report, { loading: false, failed: true });
+    reportError(error, 'relatório do mês');
+  }
+  renderReport();
+}
+
+function reportData() {
+  const byProduct = new Map();
+  for (const m of state.report.items || []) {
+    const row = byProduct.get(m.productId) || { id: m.productId, name: m.productName, entradas: 0, saidas: 0, diff: 0, count: 0 };
+    row.name = row.name || m.productName;
+    row.count += 1;
+    if (m.type === 'saida') row.saidas += m.quantity;
+    else if (m.type === 'entrada' || m.type === 'inicial') row.entradas += m.quantity;
+    else if (m.type === 'ajuste') row.diff += (m.after - m.before);
+    byProduct.set(m.productId, row);
+  }
+  const rows = [...byProduct.values()].map((r) => {
+    const p = state.products.find((x) => x.id === r.id);
+    return { ...r, unit: p?.unit || 'un', category: p ? catName(p.categoryId) : '', group: p ? groupName(p.groupId) : '', stock: p ? p.quantity : null, deleted: !p };
+  });
+  return rows;
+}
+
+function barList(items, { unit = true, empty }) {
+  if (!items.length) return h('p', { class: 'muted small' }, empty);
+  const max = Math.max(...items.map((i) => i.value), 1);
+  return h('ul', { class: 'bar-list' }, items.map((i) => h('li', {},
+    h('div', { class: 'bar-label' }, h('span', { class: 'bar-name' }, i.label), h('strong', { class: 'bar-value' }, `${fmtNum(i.value)}${unit && i.unit ? ` ${i.unit}` : ''}`)),
+    h('span', { class: `bar-track ${i.tone || ''}`, 'aria-hidden': 'true' }, h('span', { class: 'bar-fill', style: { width: `${Math.max(3, (i.value / max) * 100)}%` } })))));
+}
+
+function sumBy(rows, keyFn) {
+  const map = new Map();
+  for (const r of rows) {
+    if (!r.saidas) continue;
+    const key = keyFn(r) || 'Sem setor';
+    map.set(key, (map.get(key) || 0) + r.saidas);
+  }
+  return [...map.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 8);
+}
+
+function renderReport() {
+  const body = $('#report-body');
+  if (!body) return;
+  const month = state.report.month || thisMonth();
+  $('#report-month').textContent = monthLabel(month);
+  $('#report-next').disabled = month >= thisMonth();
+  if (state.report.loading) { clear(body, h('p', { class: 'muted' }, 'Carregando o mês…')); return; }
+  if (state.report.failed) {
+    clear(body, h('div', { class: 'panel' }, h('p', {}, 'Não deu para carregar o relatório agora.'),
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { state.report.stale = true; loadReport(); } }, 'Tentar de novo')));
+    return;
+  }
+  const items = state.report.items || [];
+  if (!items.length) { clear(body, h('div', { class: 'panel' }, h('p', { class: 'muted' }, `Nenhuma movimentação em ${monthLabel(month).toLowerCase()}.`))); return; }
+
+  const rows = reportData();
+  const totalOut = rows.reduce((s, r) => s + r.saidas, 0);
+  const totalIn = rows.reduce((s, r) => s + r.entradas, 0);
+  const end = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+  const loansInMonth = state.loans.filter((l) => { const d = toDate(l.at); return d && d >= month && d < end; }).length;
+  const stat = (label, value) => h('div', { class: 'stat stat-static' }, h('span', { class: 'stat-value' }, fmtNum(value)), h('span', { class: 'stat-label' }, label));
+
+  const topOut = rows.filter((r) => r.saidas).sort((a, b) => b.saidas - a.saidas).slice(0, 10)
+    .map((r) => ({ label: r.name, value: r.saidas, unit: r.unit, tone: 'out' }));
+  const topIn = rows.filter((r) => r.entradas).sort((a, b) => b.entradas - a.entradas).slice(0, 6)
+    .map((r) => ({ label: r.name, value: r.entradas, unit: r.unit, tone: 'in' }));
+  const diffs = rows.filter((r) => r.diff).sort((a, b) => a.diff - b.diff);
+
+  clear(body,
+    h('div', { class: 'stats' },
+      stat('itens saíram', totalOut),
+      stat('itens entraram', totalIn),
+      stat(items.length === 1 ? 'movimentação' : 'movimentações', items.length),
+      stat(loansInMonth === 1 ? 'empréstimo' : 'empréstimos', loansInMonth)),
+    h('div', { class: 'split' },
+      h('article', { class: 'panel' }, h('h2', {}, 'Mais usados (saídas)'), barList(topOut, { empty: 'Nada saiu neste mês.' })),
+      h('article', { class: 'panel' }, h('h2', {}, 'Mais repostos (entradas)'), barList(topIn, { empty: 'Nada entrou neste mês.' })),
+      h('article', { class: 'panel' }, h('h2', {}, 'Saídas por setor'),
+        barList(sumBy(rows, (r) => r.group), { unit: false, empty: 'Nada saiu neste mês.' }),
+        h('p', { class: 'muted small report-note' }, 'Soma das quantidades que saíram de cada setor.')),
+      h('article', { class: 'panel' }, h('h2', {}, 'Saídas por grupo'),
+        barList(sumBy(rows, (r) => r.category || 'Sem grupo'), { unit: false, empty: 'Nada saiu neste mês.' }))),
+    diffs.length
+      ? h('article', { class: 'panel report-diffs' }, h('h2', {}, 'Diferenças encontradas na contagem'),
+          h('p', { class: 'muted small' }, 'Quando a contagem da prateleira não bateu com o sistema.'),
+          h('ul', { class: 'list' }, diffs.map((r) => h('li', {},
+            h('div', { class: 'list-main' }, h('strong', {}, r.name), h('span', { class: 'muted small' }, r.diff < 0 ? 'Faltou na prateleira' : 'Sobrou na prateleira')),
+            h('span', { class: `move-badge ${r.diff < 0 ? 'saida' : 'entrada'}` }, `${r.diff > 0 ? '+' : '−'}${fmtNum(Math.abs(r.diff))} ${r.unit}`)))))
+      : null);
+}
+
+function exportReport() {
+  if (!state.report.items) return;
+  const rows = [['Produto', 'Grupo', 'Setor', 'Unidade', 'Entradas', 'Saídas', 'Diferença na contagem', 'Movimentações', 'Estoque atual']];
+  for (const r of reportData().sort((a, b) => b.saidas - a.saidas)) {
+    rows.push([r.name, r.category, r.group, r.unit, r.entradas, r.saidas, r.diff, r.count, r.deleted ? 'Excluído' : r.stock]);
+  }
+  downloadCsv(`relatorio-${state.report.key.slice(0, 7)}.csv`, rows);
 }
 
 // =====================================================================
@@ -1693,14 +2224,24 @@ async function onChangePassword(event) {
 //  Exportação
 // =====================================================================
 function exportProducts() {
-  const rows = [['Produto', 'Código', 'Grupo', 'Setor', 'Local', 'Quantidade', 'Unidade', 'Mínimo', 'Situação', 'Observações']];
+  const rows = [['Produto', 'Código', 'Grupo', 'Setor', 'Local', 'Quantidade', 'Unidade', 'Mínimo', 'Situação', 'Fabricado em', 'Válido até', 'Observações']];
   for (const p of filteredProducts()) {
     const status = stockStatus(p);
     rows.push([p.name, p.code, catName(p.categoryId), groupName(p.groupId), p.location, p.quantity, p.unit || 'un', p.minQuantity,
-      status === 'out' ? 'Zerado' : status === 'low' ? 'No mínimo' : 'Ok', p.notes]);
+      status === 'out' ? 'Zerado' : status === 'low' ? 'No mínimo' : 'Ok',
+      p.madeAt ? fmtDay(p.madeAt) : '', p.expiresAt ? fmtDay(p.expiresAt) : '', p.notes]);
   }
   downloadCsv(`inventario-${new Date().toISOString().slice(0, 10)}.csv`, rows);
 }
+
+// Planilha de cada tela (no celular, o botão fica dentro do Menu)
+const EXPORTS = {
+  produtos: () => exportProducts(),
+  movimentos: () => exportMovements(),
+  historico: () => exportAudit(),
+  emprestimos: () => exportLoans(),
+  relatorio: () => exportReport()
+};
 
 function exportMovements() {
   const rows = [['Data e hora', 'Produto', 'Tipo', 'Quantidade', 'Antes', 'Depois', 'Responsável', 'Observação']];
@@ -1792,12 +2333,12 @@ function bindStaticUi() {
   window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setMenu(false); });
   // Bolinha no "Menu" da barra de baixo quando há pessoas aguardando ou erros novos
   const syncMenuBadge = () => {
-    const any = ['#pending-badge', '#dev-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
+    const any = ['#pending-badge', '#dev-badge', '#loans-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
     $('#tab-menu-badge').classList.toggle('hidden', !any);
   };
   const badgeWatch = new MutationObserver(syncMenuBadge);
-  for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id), { attributes: true, attributeFilter: ['class'] });
-  for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
+  for (const id of ['#pending-badge', '#dev-badge', '#loans-badge']) badgeWatch.observe($(id), { attributes: true, attributeFilter: ['class'] });
+  for (const id of ['#pending-badge', '#dev-badge', '#loans-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
   if (isMobileDevice()) $('#login-remember-label').textContent = 'Manter conectado neste aparelho';
   watchKeyboard();
   // Tema: Auto (segue o aparelho), Claro ou Escuro — fica guardado neste aparelho
@@ -1870,7 +2411,32 @@ function bindStaticUi() {
   $('#product-search').addEventListener('input', debounce(renderProducts, 120));
   $('#filter-category').addEventListener('change', renderProducts);
   $('#filter-group').addEventListener('change', renderProducts);
-  $('#filter-low').addEventListener('change', renderProducts);
+  for (const chip of $$('#stock-chips .chip')) {
+    chip.addEventListener('click', () => { state.stockFilter = chip.dataset.stock; renderProducts(); });
+  }
+  // Empréstimos
+  $('#new-loan').addEventListener('click', () => openLoanForm());
+  $('#loan-search').addEventListener('input', debounce(renderLoans, 120));
+  for (const chip of $$('#loan-chips .chip')) {
+    chip.addEventListener('click', () => { state.loanFilter = chip.dataset.loan; renderLoans(); });
+  }
+  $('#export-loans').addEventListener('click', exportLoans);
+  $('#loans-notice').addEventListener('click', () => { state.loanFilter = 'atrasado'; renderLoans(); showSection('emprestimos'); });
+  // Relatório do mês
+  const moveMonth = (step) => {
+    const m = state.report.month || thisMonth();
+    state.report.month = new Date(m.getFullYear(), m.getMonth() + step, 1);
+    loadReport();
+  };
+  $('#report-prev').addEventListener('click', () => moveMonth(-1));
+  $('#report-next').addEventListener('click', () => moveMonth(1));
+  $('#export-report').addEventListener('click', exportReport);
+  // Exportar pelo Menu (celular)
+  $('#menu-export').addEventListener('click', () => { const fn = EXPORTS[state.section]; setMenu(false); if (fn) fn(); });
+  // No celular a busca não mostra o atalho de teclado "( / )"
+  if (isMobileDevice()) for (const input of $$('[data-mobile-placeholder]')) input.placeholder = input.dataset.mobilePlaceholder;
+  // Saiu do modo cartões (girou o celular, aumentou a janela): fecha a entrada/saída rápida
+  window.matchMedia('(max-width: 720px)').addEventListener('change', () => { if (state.quick) { state.quick = null; renderProducts(); } });
   $('#movement-search').addEventListener('input', debounce(renderMovements, 120));
   $('#filter-movement-type').addEventListener('change', renderMovements);
   $('#export-products').addEventListener('click', exportProducts);

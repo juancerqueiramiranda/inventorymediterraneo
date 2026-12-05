@@ -179,9 +179,15 @@ service cloud.firestore {
       return /databases/$(database)/documents/movements/$(movId);
     }
 
+    // Data no formato AAAA-MM-DD, ou vazio
+    function dayOrEmpty(value) {
+      return value is string && (value == '' || value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+
     function validProduct(d) {
       return d.keys().hasOnly(['name', 'code', 'categoryId', 'groupId', 'unit', 'quantity', 'minQuantity',
-                               'location', 'notes', 'lastMovementId', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+                               'location', 'notes', 'lastMovementId', 'madeAt', 'expiresAt',
+                               'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && d.keys().hasAll(['name', 'quantity', 'minQuantity', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && str(d.name, 1, 120)
         && (!('code' in d) || str(d.code, 0, 40))
@@ -191,6 +197,8 @@ service cloud.firestore {
         && (!('location' in d) || str(d.location, 0, 80))
         && (!('notes' in d) || str(d.notes, 0, 500))
         && (!('lastMovementId' in d) || str(d.lastMovementId, 1, 64))
+        && (!('madeAt' in d) || dayOrEmpty(d.madeAt))       // validade: fabricado em
+        && (!('expiresAt' in d) || dayOrEmpty(d.expiresAt)) // validade: válido até
         && count(d.quantity)
         && count(d.minQuantity)
         && d.updatedAt == request.time
@@ -270,6 +278,59 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isDev(); // só no reset do sistema feito pelo Dev
+    }
+
+    // ---------------- Empréstimos ----------------
+    // Emprestar = saída do estoque registrada no mesmo lote. Devolver = entrada no mesmo lote.
+    // Ninguém edita um empréstimo depois; só dá para marcar como devolvido (uma vez).
+    function newMovementIs(movId, type, productId, quantity) {
+      return movId is string && movId.size() > 0 && movId.size() <= 64
+        && !exists(movementPath(movId))
+        && getAfter(movementPath(movId)).data.type == type
+        && getAfter(movementPath(movId)).data.productId == productId
+        && getAfter(movementPath(movId)).data.quantity == quantity;
+    }
+
+    match /loans/{id} {
+      allow read: if level() >= 1;
+
+      allow create: if level() >= 2
+        && request.resource.data.keys().hasOnly(['productId', 'productName', 'unit', 'quantity', 'borrower', 'dueDate',
+                                                 'note', 'status', 'movementId', 'by', 'byName', 'at'])
+        && request.resource.data.keys().hasAll(['productId', 'productName', 'quantity', 'borrower', 'dueDate',
+                                                'status', 'movementId', 'by', 'byName', 'at'])
+        && str(request.resource.data.productId, 1, 64)
+        && str(request.resource.data.productName, 1, 120)
+        && str(request.resource.data.get('unit', ''), 0, 20)
+        && count(request.resource.data.quantity)
+        && request.resource.data.quantity > 0
+        && str(request.resource.data.borrower, 1, 80)
+        && dayOrEmpty(request.resource.data.dueDate)
+        && request.resource.data.dueDate != ''
+        && str(request.resource.data.get('note', ''), 0, 200)
+        && request.resource.data.status == 'aberto'
+        && request.resource.data.by == request.auth.uid
+        && str(request.resource.data.byName, 1, 80)
+        && request.resource.data.at == request.time
+        && newMovementIs(request.resource.data.movementId, 'saida', request.resource.data.productId, request.resource.data.quantity);
+
+      allow update: if level() >= 2
+        && resource.data.status == 'aberto'
+        && request.resource.data.status == 'devolvido'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'returnedAt', 'returnedBy', 'returnedByName', 'returnMovementId'])
+        && request.resource.data.returnedAt == request.time
+        && request.resource.data.returnedBy == request.auth.uid
+        && str(request.resource.data.returnedByName, 1, 80)
+        && (
+          // o item volta para o estoque no mesmo lote…
+          ('returnMovementId' in request.resource.data
+            && newMovementIs(request.resource.data.returnMovementId, 'entrada', resource.data.productId, resource.data.quantity))
+          // …ou o produto foi excluído e só se fecha o empréstimo
+          || (!('returnMovementId' in request.resource.data) && !exists(productPath(resource.data.productId)))
+        );
+
+      allow delete: if level() >= 4;
     }
 
     // ---------------- Auditoria (histórico imutável) ----------------

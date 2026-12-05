@@ -9,14 +9,19 @@ Funciona no navegador (computador e celular) e pode ser **instalado como program
 
 - **Produtos** com código, grupo (tipo: Papelaria, Limpeza…), setor (a quem pertence: Secretaria, Laboratório…), local onde fica guardado, unidade, estoque mínimo e observações
 - **Entradas e saídas** com observação (de onde veio, para onde foi), com bloqueio de saída maior que o estoque
+- **Atalhos na busca de produtos**: Faltando, Estoque baixo, Estoque em dia e Vencendo, cada um mostrando quantos produtos tem
+- **Validade** opcional em cada produto (fabricado em / válido até), com aviso 30 dias antes de vencer no Painel e na lista
+- **Empréstimos** (projetor, caixa de som, notebook…): o item sai do estoque, fica registrado com quem está e até quando, aparece como atrasado depois da data e volta para o estoque ao marcar "devolvido"
+- **Relatório do mês** (gestor para cima): o que mais saiu e entrou, saídas por setor e por grupo e diferenças encontradas nas contagens, com exportação
 - **Contagem de estoque** para corrigir a quantidade depois de um inventário físico
 - **Histórico imutável**: toda mudança de quantidade gera um registro que ninguém consegue editar nem apagar
-- **Painel** com totais, produtos abaixo do mínimo e últimas movimentações
+- **Painel** com totais, produtos abaixo do mínimo, últimas movimentações, validade e empréstimos atrasados
 - **Exportação para planilha** (CSV, abre no Excel)
 - **Login pelo usuário no padrão `nome.cmed`** ou com a conta Google
 - **Contas com confirmação de e-mail**, recuperação de senha (pelo usuário ou e-mail) e troca de senha
 - **Níveis de acesso** com aprovação de cada pessoa pelo administrador
 - **Histórico** de exclusões, renomeações e mudanças de acesso, com busca por data (Movimentações também)
+- **Tema claro e escuro** (ou automático, seguindo o aparelho)
 - Atualiza em tempo real em todos os computadores abertos
 
 ## Níveis de acesso
@@ -128,6 +133,10 @@ O código do programa fica em `desktop/` (Tauri). O instalador é gerado num com
 ## No celular
 
 No celular (Android e iPhone) o sistema é para uso rápido pelo navegador: **não tem botão de baixar o app**. A tela foi pensada para o toque: barra de atalhos embaixo (Painel, Produtos, Movimentos e Menu), tabelas que viram cartões, janelas que sobem de baixo, campos que não dão zoom sozinho no iPhone e respeito ao entalhe e à barra de gestos.
+
+- **Entrada e saída rápida**: tocar em Entrada ou Saída abre − / + direto no cartão do produto, sem janela ("Anotar detalhes" abre a janela completa)
+- **Exportar planilha** fica dentro do Menu, para não ocupar o topo da tela
+- **Vibração leve** ao confirmar: no Android sempre; no iPhone a partir do iOS 18
 
 ## Logo
 

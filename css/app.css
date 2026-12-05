@@ -856,7 +856,7 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
     font: inherit; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.01em; cursor: pointer;
   }
   .tabbar .tab-item.hidden { display: none !important; }
-  .tabbar .tab-item:hover { background: transparent; color: #fff; }
+  @media (hover: hover) { .tabbar .tab-item:hover { background: transparent; color: #fff; } }
   .tabbar .tab-item svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .tabbar .tab-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .tabbar .tab-item.active { color: #fff; background: transparent; border: 0; font-weight: 700; }
@@ -1177,3 +1177,150 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   :root[data-theme="dark"] * { scrollbar-color: #2f455c transparent; }
 }
 :root[data-theme="dark"] .stat.warn .stat-value { color: #f08a82; }
+
+/* =====================================================================
+   Atalhos de estoque (chips), validade, entrada/saída rápida,
+   empréstimos e relatório do mês
+   ===================================================================== */
+.chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: -0.25rem 0 0.9rem; }
+.chip {
+  display: inline-flex; align-items: center; gap: 0.35rem; min-height: 34px; padding: 0 0.85rem;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink-2);
+  font: inherit; font-size: 0.87rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.chip:hover:not(:disabled) { border-color: var(--aegean); color: var(--ink); }
+.chip:disabled { opacity: 0.4; cursor: default; }
+.chip[aria-pressed="true"] { background: var(--deep); border-color: var(--deep); color: #fff; }
+.chip-count:empty { display: none; }
+.chip-count { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: 0.75rem; line-height: 20px; text-align: center; background: var(--mist); color: var(--ink-2); }
+.chip[aria-pressed="true"] .chip-count { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.chip-out .chip-count { background: var(--coral-soft); color: #a8352e; }
+.chip-low .chip-count, .chip-exp .chip-count { background: #fff1d6; color: #8a5a10; }
+.chip-ok .chip-count { background: var(--sea-soft); color: #1f6b52; }
+
+/* Validade */
+.exp-badge {
+  display: inline-block; width: fit-content; margin-top: 0.3rem; padding: 0.1rem 0.5rem; border-radius: 4px;
+  font-size: 0.75rem; font-weight: 650; background: var(--mist); color: var(--ink-2);
+}
+.exp-badge.out { background: var(--coral-soft); color: #a8352e; }
+.exp-badge.low { background: #fff1d6; color: #8a5a10; }
+.exp-badge.faded { opacity: 0.55; }
+.table td > .exp-badge { display: block; }
+.list .exp-badge { margin-top: 0; white-space: nowrap; }
+.expiry-toggle { margin-top: 0.25rem; }
+.expiry-box {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; padding: 0.9rem; margin-top: -0.25rem;
+  border: 1px dashed var(--field-border); border-radius: var(--r-md); background: var(--mist);
+  animation: sheet-in 0.18s ease-out;
+}
+.expiry-box.hidden { display: none; }
+@media (max-width: 520px) { .expiry-box { grid-template-columns: 1fr; } }
+.date-field { position: relative; }
+.date-field .date-btn { width: 100%; justify-content: flex-start; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
+@media (max-width: 420px) { .grid-2 { grid-template-columns: 1fr; } }
+
+/* Calendário: pular ano e limpar */
+.cal-navs { display: inline-flex; gap: 2px; }
+.cal-year { font-size: 1.05rem; }
+.cal-clear { display: block; width: 100%; margin-top: 0.5rem; padding: 0.5rem; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--coral); font: inherit; font-weight: 600; cursor: pointer; }
+.modal .cal { z-index: 5; }
+
+/* Botão de entrada cheio (verde) */
+.btn-in-solid { background: var(--sea); color: #fff; }
+.btn-in-solid:hover:not(:disabled) { filter: brightness(0.95); }
+
+/* Entrada/saída rápida dentro do cartão (celular) */
+.col-quick { display: none; }
+.quick { padding: 0.8rem; border-radius: 12px; background: var(--sea-soft); animation: sheet-in 0.18s ease-out; }
+.quick-saida { background: var(--coral-soft); }
+.quick-head { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.6rem; }
+.quick-title { font-weight: 700; flex: 1; }
+.quick-head .link { font-size: 0.88rem; }
+.quick-close { width: 36px; height: 36px; }
+.quick-row { display: grid; grid-template-columns: 48px minmax(56px, 76px) 48px 1fr; gap: 0.45rem; align-items: center; }
+.quick-step { min-height: 48px; padding: 0; font-size: 1.4rem; font-weight: 600; background: var(--paper); border: 1px solid var(--field-border); color: var(--ink); }
+.quick-qty { min-height: 48px; text-align: center; font-size: 1.15rem !important; font-weight: 700; padding: 0 0.25rem; -moz-appearance: textfield; }
+.quick-qty::-webkit-inner-spin-button, .quick-qty::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.quick-go { min-height: 48px; padding: 0 0.6rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-presets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
+.quick-presets .chip { min-height: 36px; background: var(--paper); }
+@media (max-width: 720px) {
+  .table-products tr.has-quick .col-quick { display: block; grid-column: 1 / -1; }
+  .table-products tr.has-quick .col-actions { display: none; }
+}
+
+/* Avisos e marcadores */
+.notice-alert { background: var(--coral-soft); border-color: #f1c9c5; border-left-color: var(--coral); }
+.notice-alert:hover { background: #f8dcd8; }
+.nav-badge-alert { background: var(--coral); color: #fff; }
+
+/* Empréstimos */
+.loan-qty { flex: none; font-weight: 700; font-size: 0.9rem; color: var(--ink-2); }
+.table:not(.table-cards) .loan-qty, .table .loan-qty { margin-left: 0.5rem; }
+.stack-cell { display: inline-flex; flex-direction: column; gap: 0.1rem; }
+.loan-tag { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 4px; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
+.loan-tag.ok { background: var(--sea-soft); color: #1f6b52; }
+.loan-tag.today { background: #fff1d6; color: #8a5a10; }
+.loan-tag.late { background: var(--coral-soft); color: #a8352e; }
+.loan-tag.done { background: var(--mist); color: var(--ink-2); }
+.row-late td:first-child { box-shadow: inset 3px 0 0 var(--coral); }
+.row-done { opacity: 0.7; }
+.table-cards tr.row-late { border-left: 4px solid var(--coral); }
+.table-cards tr.row-late td:first-child { box-shadow: none; }
+.table-cards td.col-actions { justify-content: flex-end; padding-top: 0.5rem; }
+.table-cards td.col-actions:empty { display: none; }
+.table-cards td.col-actions .btn { flex: 1; min-height: 44px; }
+.table-cards .stack-cell { align-items: flex-end; text-align: right; }
+
+/* Relatório do mês */
+.month-picker { display: flex; align-items: center; gap: 0.75rem; margin: -0.25rem 0 1rem; }
+.month-picker strong { min-width: 11rem; text-align: center; font-family: var(--font-display); font-size: 1.1rem; }
+.month-picker .btn { min-width: 40px; font-size: 1.2rem; }
+.stat-static { cursor: default; }
+.stat-static:hover { background: var(--paper); }
+.bar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; }
+.bar-label { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.92rem; margin-bottom: 0.25rem; }
+.bar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-value { flex: none; }
+.bar-track { display: block; height: 8px; border-radius: 4px; background: var(--mist); overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 4px; background: var(--aegean); }
+.bar-track.out .bar-fill { background: var(--coral); }
+.bar-track.in .bar-fill { background: var(--sea); }
+.report-note { margin: 0.75rem 0 0; }
+.report-diffs { margin-top: 1rem; }
+#report-body .split { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+
+/* Exportar no Menu do celular */
+.menu-export { display: none; margin-bottom: 0.6rem; width: 100%; }
+@media (max-width: 860px) {
+  .menu-export:not(.hidden) { display: block; }
+  #export-products, #export-movements, #export-audit, #export-loans, #export-report { display: none; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin-right: calc(-1rem - env(safe-area-inset-right)); padding-right: 1rem; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { min-height: 38px; }
+  .month-picker { justify-content: space-between; }
+  .month-picker .btn { min-height: 44px; min-width: 48px; }
+}
+
+/* ----- Modo escuro das partes novas ----- */
+:root[data-theme="dark"] .chip[aria-pressed="true"] { background: #2b4c70; border-color: #3d6690; }
+:root[data-theme="dark"] .chip-out .chip-count, :root[data-theme="dark"] .exp-badge.out, :root[data-theme="dark"] .loan-tag.late { background: #3a1e1f; color: #f39a92; }
+:root[data-theme="dark"] .chip-low .chip-count, :root[data-theme="dark"] .chip-exp .chip-count, :root[data-theme="dark"] .exp-badge.low, :root[data-theme="dark"] .loan-tag.today { background: #3a2e14; color: #e8b866; }
+:root[data-theme="dark"] .chip-ok .chip-count, :root[data-theme="dark"] .loan-tag.ok { background: #14322a; color: #6fd3a8; }
+:root[data-theme="dark"] .notice-alert { background: #2e1a1b; border-color: #5a2b2b; border-left-color: var(--coral); }
+:root[data-theme="dark"] .notice-alert:hover { background: #381f20; }
+:root[data-theme="dark"] .quick { background: #12302a; }
+:root[data-theme="dark"] .quick-saida { background: #2e1a1b; }
+:root[data-theme="dark"] .stat-static:hover { background: var(--paper); }
+/* A área principal nunca fica mais larga que a tela (a fileira de atalhos rola sozinha) */
+.main, .section { min-width: 0; }
+.chips { max-width: 100%; }
+/* Calendário dentro de uma janela: abre embaixo do campo, sem ficar cortado (no celular continua como painel embaixo) */
+@media (min-width: 861px) {
+  .modal .cal { position: static; width: 100%; max-width: 320px; margin-top: 0.5rem; box-shadow: 0 6px 20px rgba(14, 42, 71, 0.12); animation: none; }
+}
+.cal-title { white-space: nowrap; font-size: 0.95rem; }
+.cal-year { width: 30px; }

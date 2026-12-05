@@ -339,6 +339,8 @@
         <button type="button" class="nav-item" data-section="painel" data-min="1">Painel</button>
         <button type="button" class="nav-item" data-section="produtos" data-min="1">Produtos</button>
         <button type="button" class="nav-item" data-section="movimentos" data-min="1">Movimentações</button>
+        <button type="button" class="nav-item" data-section="emprestimos" data-min="1">Empréstimos <span class="nav-badge nav-badge-alert hidden" id="loans-badge" title="Empréstimos atrasados"></span></button>
+        <button type="button" class="nav-item" data-section="relatorio" data-min="3">Relatório do mês</button>
         <button type="button" class="nav-item" data-section="cadastros" data-min="3">Grupos e setores</button>
         <button type="button" class="nav-item" data-section="usuarios" data-min="4">Usuários <span class="nav-badge hidden" id="pending-badge"></span></button>
         <button type="button" class="nav-item" data-section="historico" data-min="4">Histórico</button>
@@ -352,6 +354,7 @@
         <span class="app-download-text"><strong>Baixar o App</strong><span>Para computador e celular</span></span>
         <svg class="app-download-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
       </button>
+        <button type="button" class="btn btn-quiet menu-export hidden" id="menu-export">Exportar planilha desta tela</button>
         <div class="theme-switch">
           <span class="theme-switch-label" id="theme-label">Tema</span>
           <div class="theme-options" role="radiogroup" aria-labelledby="theme-label">
@@ -380,6 +383,7 @@
           </div>
         </header>
         <button type="button" class="notice hidden" id="pending-notice"></button>
+        <button type="button" class="notice notice-alert hidden" id="loans-notice"></button>
         <div class="stats" id="stats"></div>
         <div class="split">
           <article class="panel">
@@ -389,6 +393,10 @@
           <article class="panel">
             <h2>Últimas movimentações</h2>
             <ul class="list" id="recent-list"></ul>
+          </article>
+          <article class="panel hidden" id="expiry-panel">
+            <h2>Validade</h2>
+            <ul class="list" id="expiry-list"></ul>
           </article>
         </div>
       </section>
@@ -403,10 +411,16 @@
           </div>
         </header>
         <div class="toolbar">
-          <input type="search" id="product-search" placeholder="Buscar por nome, código ou local  ( / )" aria-label="Buscar produtos (atalho: tecla /)" maxlength="80" />
+          <input type="search" id="product-search" placeholder="Buscar por nome, código ou local  ( / )" data-mobile-placeholder="Buscar por nome, código ou local" aria-label="Buscar produtos (atalho: tecla /)" maxlength="80" />
           <select id="filter-category" aria-label="Filtrar por grupo"></select>
           <select id="filter-group" aria-label="Filtrar por setor"></select>
-          <label class="check"><input type="checkbox" id="filter-low" /><span>Só estoque baixo</span></label>
+        </div>
+        <div class="chips" id="stock-chips" role="group" aria-label="Atalhos de estoque">
+          <button type="button" class="chip" data-stock="" aria-pressed="true">Todos</button>
+          <button type="button" class="chip chip-out" data-stock="falta" aria-pressed="false">Faltando <span class="chip-count"></span></button>
+          <button type="button" class="chip chip-low" data-stock="baixo" aria-pressed="false">Estoque baixo <span class="chip-count"></span></button>
+          <button type="button" class="chip chip-ok" data-stock="cheio" aria-pressed="false">Estoque em dia <span class="chip-count"></span></button>
+          <button type="button" class="chip chip-exp hidden" data-stock="validade" aria-pressed="false">Vencendo <span class="chip-count"></span></button>
         </div>
         <p class="result-count muted" id="product-count" aria-live="polite"></p>
         <div class="table-wrap">
@@ -472,6 +486,57 @@
             <tbody id="movement-rows"></tbody>
           </table>
         </div>
+      </section>
+
+      <!-- Empréstimos -->
+      <section class="section hidden" id="sec-emprestimos">
+        <header class="section-head">
+          <h1>Empréstimos</h1>
+          <div class="head-actions">
+            <button type="button" class="btn btn-ghost" id="export-loans">Exportar planilha</button>
+            <button type="button" class="btn btn-primary" id="new-loan" data-min="2">Novo empréstimo</button>
+          </div>
+        </header>
+        <div class="toolbar">
+          <input type="search" id="loan-search" placeholder="Buscar por item ou pessoa" aria-label="Buscar empréstimos" maxlength="80" />
+        </div>
+        <div class="chips" id="loan-chips" role="group" aria-label="Mostrar empréstimos">
+          <button type="button" class="chip" data-loan="aberto" aria-pressed="true">Em aberto <span class="chip-count"></span></button>
+          <button type="button" class="chip chip-out" data-loan="atrasado" aria-pressed="false">Atrasados <span class="chip-count"></span></button>
+          <button type="button" class="chip" data-loan="devolvido" aria-pressed="false">Devolvidos</button>
+          <button type="button" class="chip" data-loan="" aria-pressed="false">Todos</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table table-cards">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Com quem está</th>
+                <th scope="col">Saiu em</th>
+                <th scope="col">Devolver até</th>
+                <th scope="col">Situação</th>
+                <th scope="col"><span class="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody id="loan-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Relatório do mês -->
+      <section class="section hidden" id="sec-relatorio">
+        <header class="section-head">
+          <h1>Relatório do mês</h1>
+          <div class="head-actions">
+            <button type="button" class="btn btn-ghost" id="export-report">Exportar planilha</button>
+          </div>
+        </header>
+        <div class="month-picker">
+          <button type="button" class="btn btn-sm btn-ghost" id="report-prev" aria-label="Mês anterior">‹</button>
+          <strong id="report-month" aria-live="polite"></strong>
+          <button type="button" class="btn btn-sm btn-ghost" id="report-next" aria-label="Próximo mês">›</button>
+        </div>
+        <div id="report-body"></div>
       </section>
 
       <!-- Grupos e setores -->
