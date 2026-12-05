@@ -1030,3 +1030,9 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .table-products td.hide-sm { display: none; }
   .table-cards td.card-title:has(.cell-sub) { flex-direction: column; align-items: stretch; gap: 0.1rem; }
 }
+
+/* Teclado aberto no celular: some a barra de baixo (ela não sobe mais junto com o teclado) */
+@media (max-width: 860px) {
+  .is-mobile body.typing .tabbar, body.keyboard-open .tabbar { display: none; }
+  .is-mobile body.typing .toasts, body.keyboard-open .toasts { bottom: 0.75rem; }
+}

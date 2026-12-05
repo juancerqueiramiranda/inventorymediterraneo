@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05.2';
+export const APP_VERSION = '2026.12.05.3';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList
@@ -827,6 +827,47 @@ function renderShell() {
   $('#greeting').textContent = `Olá, ${first}`;
   $('#today').textContent = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   if (state.level < 4) $('#pending-notice').classList.add('hidden');
+}
+
+// Teclado do celular: enquanto ele está aberto, a barra de baixo some
+// (senão ela sobe junto com o teclado e fica no meio da tela).
+function watchKeyboard() {
+  const body = document.body;
+  const typesText = (el) => Boolean(el?.matches?.('textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):not([type="file"]):not([type="range"]):not([type="color"])'))
+    && !el.disabled && !el.readOnly;
+
+  // 1) Assim que o campo recebe o toque (antes do teclado terminar de subir)
+  document.addEventListener('focusin', (event) => { if (typesText(event.target)) body.classList.add('typing'); });
+  // tocar de novo num campo que já estava selecionado (o teclado reabre, mas não há novo "focusin")
+  document.addEventListener('pointerdown', (event) => { if (typesText(event.target)) body.classList.add('typing'); }, true);
+  document.addEventListener('focusout', () => {
+    setTimeout(() => { if (!typesText(document.activeElement)) body.classList.remove('typing'); }, 60);
+  });
+
+  // 2) Pela altura da tela: percebe quando o teclado fecha com o campo ainda selecionado
+  const vv = window.visualViewport;
+  let baseW = window.innerWidth;
+  let baseH = window.innerHeight;
+  let wasOpen = false;
+  const check = () => {
+    if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = window.innerHeight; } // girou o celular
+    const visible = vv ? Math.min(vv.height, window.innerHeight) : window.innerHeight;
+    if (!wasOpen) baseH = Math.max(baseH, window.innerHeight);
+    const open = baseH - visible > 150;
+    body.classList.toggle('keyboard-open', open);
+    if (wasOpen && !open) body.classList.remove('typing'); // fechou o teclado (botão voltar, "ok", etc.)
+    wasOpen = open;
+  };
+  (vv || window).addEventListener('resize', check);
+  window.addEventListener('orientationchange', () => setTimeout(check, 300));
+
+  // 3) "Buscar"/"Ir" no teclado fecha o teclado e mostra o resultado
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.matches?.('input[type="search"]') && isMobileDevice()) {
+      event.preventDefault();
+      event.target.blur();
+    }
+  });
 }
 
 // Menu do celular: abre por cima da tela inteira (a barra de atalhos fica embaixo)
@@ -1757,6 +1798,7 @@ function bindStaticUi() {
   for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id), { attributes: true, attributeFilter: ['class'] });
   for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
   if (isMobileDevice()) $('#login-remember-label').textContent = 'Manter conectado neste aparelho';
+  watchKeyboard();
   window.addEventListener('hashchange', () => {
     const target = location.hash.slice(1);
     if (document.body.dataset.view === 'app' && target && target !== state.section) showSection(target);
