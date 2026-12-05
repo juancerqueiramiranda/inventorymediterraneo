@@ -180,7 +180,11 @@ pub fn run() {
                     if allowed_in_window(url) {
                         true
                     } else {
-                        let _ = open_in_browser(url.as_str());
+                        // Fora do sistema, só endereços https vão para o navegador.
+                        // Qualquer outro tipo (file:, atalhos de outros programas etc.) é ignorado.
+                        if url.scheme() == "https" {
+                            let _ = open_in_browser(url.as_str());
+                        }
                         false
                     }
                 })
