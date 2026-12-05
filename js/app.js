@@ -3,11 +3,18 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05';
+export const APP_VERSION = '2026.12.05.2';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList
 } from './ui.js';
+
+// Celular ou tablet (Android, iPhone, iPad): no celular o sistema é só para consulta rápida, sem baixar o app.
+export const isMobileDevice = () => /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|BlackBerry|Opera Mini|IEMobile/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || navigator.userAgentData?.mobile === true;
+if (isMobileDevice()) document.documentElement.classList.add('is-mobile');
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) document.documentElement.classList.add('is-ios');
 
 // Impede que o sistema seja aberto dentro de outro site (clickjacking).
 if (window.top !== window.self) {
@@ -822,6 +829,16 @@ function renderShell() {
   if (state.level < 4) $('#pending-notice').classList.add('hidden');
 }
 
+// Menu do celular: abre por cima da tela inteira (a barra de atalhos fica embaixo)
+function setMenu(open) {
+  $('#sidebar').classList.toggle('open', open);
+  document.body.classList.toggle('menu-open', open);
+  $('#menu-toggle').setAttribute('aria-expanded', String(open));
+  $('#tab-menu').setAttribute('aria-expanded', String(open));
+  $('#tab-menu').classList.toggle('active', open);
+  $('#tab-menu span:not(.tab-dot)').textContent = open ? 'Fechar' : 'Menu';
+}
+
 function showSection(section) {
   if (!canSee(section)) section = 'painel';
   state.section = section;
@@ -833,8 +850,7 @@ function showSection(section) {
     btn.classList.toggle('active', active);
     if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
   }
-  $('#sidebar').classList.remove('open');
-  $('#menu-toggle').setAttribute('aria-expanded', 'false');
+  setMenu(false);
   if (location.hash !== `#${section}`) history.replaceState(null, '', `#${section}`);
 }
 
@@ -1291,13 +1307,13 @@ function renderMovements() {
     return;
   }
   clear($('#movement-rows'), list.map((m) => h('tr', {},
-    h('td', { class: 'nowrap' }, fmtDateTime(m.at)),
-    h('td', {}, m.productName),
-    h('td', {}, h('span', { class: `type-tag ${m.type}` }, MOVE_LABEL[m.type] || m.type)),
-    h('td', { class: 'num' }, moveBadge(m)),
-    h('td', { class: 'num nowrap muted' }, `${fmtNum(m.before)} → `, h('strong', {}, fmtNum(m.after))),
-    h('td', {}, m.byName),
-    h('td', { class: 'muted' }, m.note || '—'))));
+    h('td', { class: 'nowrap', 'data-label': 'Quando' }, fmtDateTime(m.at)),
+    h('td', { class: 'card-title' }, h('span', { class: 'card-title-text' }, m.productName), h('span', { class: 'show-cards' }, moveBadge(m))),
+    h('td', { 'data-label': 'Tipo' }, h('span', { class: `type-tag ${m.type}` }, MOVE_LABEL[m.type] || m.type)),
+    h('td', { class: 'num hide-cards', 'data-label': 'Qtd.' }, moveBadge(m)),
+    h('td', { class: 'num nowrap muted', 'data-label': 'Estoque' }, h('span', {}, `${fmtNum(m.before)} → `, h('strong', {}, fmtNum(m.after)))),
+    h('td', { 'data-label': 'Quem' }, m.byName),
+    h('td', { class: 'muted', 'data-label': 'Observação' }, m.note || '—'))));
 }
 
 // =====================================================================
@@ -1462,11 +1478,11 @@ function renderUsers() {
     }, u.active ? 'Desativar' : 'Reativar');
 
     return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
-      h('td', {}, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
-      h('td', {}, sectorCell(u)),
-      h('td', {}, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
-      h('td', {}, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn),
-      h('td', { class: 'nowrap muted' }, fmtDate(u.createdAt)));
+      h('td', { class: 'card-title' }, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
+      h('td', { 'data-label': 'Setor' }, sectorCell(u)),
+      h('td', { 'data-label': 'Nível' }, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
+      h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn)),
+      h('td', { class: 'nowrap muted', 'data-label': 'Desde' }, fmtDate(u.createdAt)));
   }));
 }
 
@@ -1521,10 +1537,10 @@ function renderAudit() {
     return;
   }
   clear($('#audit-rows'), list.map((a) => h('tr', {},
-    h('td', { class: 'nowrap' }, fmtDateTime(a.at)),
-    h('td', {}, a.actorName),
-    h('td', {}, a.action),
-    h('td', { class: 'muted' }, a.detail))));
+    h('td', { class: 'nowrap', 'data-label': 'Quando' }, fmtDateTime(a.at)),
+    h('td', { 'data-label': 'Quem' }, a.actorName),
+    h('td', { class: 'card-title' }, a.action),
+    h('td', { class: 'muted', 'data-label': 'Detalhe' }, a.detail))));
 }
 
 function fmtDay(iso) { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
@@ -1719,11 +1735,28 @@ function bindStaticUi() {
     hint.classList.toggle('ok', Boolean(e.target.value) && !problem);
   });
 
-  for (const btn of $$('.nav-item')) btn.addEventListener('click', () => { showSection(btn.dataset.section); $('#main').focus(); });
-  $('#menu-toggle').addEventListener('click', () => {
-    const open = $('#sidebar').classList.toggle('open');
-    $('#menu-toggle').setAttribute('aria-expanded', String(open));
+  for (const btn of $$('.nav-item')) {
+    btn.addEventListener('click', () => {
+      showSection(btn.dataset.section);
+      window.scrollTo({ top: 0 });
+      $('#main').focus({ preventScroll: true });
+    });
+  }
+  $('#menu-toggle').addEventListener('click', () => setMenu(!$('#sidebar').classList.contains('open')));
+  $('#tab-menu').addEventListener('click', () => setMenu(!$('#sidebar').classList.contains('open')));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && $('#sidebar').classList.contains('open') && !$('#modal').open) setMenu(false);
   });
+  window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setMenu(false); });
+  // Bolinha no "Menu" da barra de baixo quando há pessoas aguardando ou erros novos
+  const syncMenuBadge = () => {
+    const any = ['#pending-badge', '#dev-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
+    $('#tab-menu-badge').classList.toggle('hidden', !any);
+  };
+  const badgeWatch = new MutationObserver(syncMenuBadge);
+  for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id), { attributes: true, attributeFilter: ['class'] });
+  for (const id of ['#pending-badge', '#dev-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
+  if (isMobileDevice()) $('#login-remember-label').textContent = 'Manter conectado neste aparelho';
   window.addEventListener('hashchange', () => {
     const target = location.hash.slice(1);
     if (document.body.dataset.view === 'app' && target && target !== state.section) showSection(target);
@@ -1807,11 +1840,13 @@ let installPrompt = null;
 const EXE_URL = 'https://github.com/juancerqueiramiranda/inventorymediterraneo/releases/latest/download/Inventario-Mediterraneo-Setup.exe';
 const isWindows = () => /Windows/i.test(navigator.userAgent);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-if (isStandalone() || isDesktopApp()) for (const btn of $$('[data-install]')) btn.classList.add('hidden');
+// No celular e no tablet não tem download: o botão "Baixar o App" some.
+if (isStandalone() || isDesktopApp() || isMobileDevice()) for (const btn of $$('[data-install]')) btn.classList.add('hidden');
 if (isWindows()) for (const sub of $$('[data-install] .app-download-text > span')) sub.textContent = 'Programa para Windows';
 
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
+  if (isMobileDevice()) return; // no celular não oferece instalar
   installPrompt = event;
 });
 window.addEventListener('appinstalled', () => {
@@ -1821,6 +1856,7 @@ window.addEventListener('appinstalled', () => {
 });
 for (const btn of $$('[data-install]')) {
   btn.addEventListener('click', async () => {
+    if (isMobileDevice()) return;
     if (isWindows()) { downloadWindowsApp(); return; }
     if (installPrompt) {
       installPrompt.prompt();
@@ -1853,15 +1889,9 @@ function downloadWindowsApp() {
 }
 
 // Quando o navegador não oferece a instalação direta, mostra como fazer.
+// (Só no computador: no celular o botão nem aparece.)
 function showInstallHelp() {
-  const ua = navigator.userAgent;
-  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const android = /Android/.test(ua);
-  const steps = ios
-    ? ['Abra este site no Safari.', 'Toque em Compartilhar (o quadrado com a seta para cima).', 'Escolha "Adicionar à Tela de Início".']
-    : android
-      ? ['Abra este site no Chrome.', 'Toque no menu ⋮ no canto de cima.', 'Escolha "Instalar app" ou "Adicionar à tela inicial".']
-      : ['Abra este site no Chrome ou no Edge.', 'Clique no ícone de instalar no fim da barra de endereço (um monitor com uma seta).', 'Confirme em "Instalar". O app vai para o menu Iniciar e para a área de trabalho.'];
+  const steps = ['Abra este site no Chrome ou no Edge.', 'Clique no ícone de instalar no fim da barra de endereço (um monitor com uma seta).', 'Confirme em "Instalar". O app vai para o menu Iniciar e para a área de trabalho.'];
   openModal({
     title: 'Baixar o App',
     body: h('div', { class: 'install-help' },
