@@ -749,3 +749,11 @@ select[aria-expanded="true"] { border-color: var(--aegean); background-color: #f
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m4.5 10.5 3.5 3.5 7.5-8' fill='none' stroke='%231d6fb8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
 }
 .select-label { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Reset do sistema ---------- */
+.reset-card { border-color: #f1c9c5; }
+.reset-card h2 { color: #a8352e; }
+.reset-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.55rem 1.5rem; margin-bottom: 0.9rem; }
+.reset-backup { margin-bottom: 1rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
+.reset-list { margin: 0 0 0.75rem; padding-left: 1.2rem; }
+.reset-list li { margin-bottom: 0.2rem; font-weight: 600; }

@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.04';
+export const APP_VERSION = '2026.12.05';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList

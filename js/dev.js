@@ -359,24 +359,134 @@ export function createDev(ctx) {
   }
 
   async function downloadBackup(e) {
+    await withBusy(e, () => makeBackup());
+  }
+
+  async function makeBackup() {
     const { F, db } = state.fb;
-    await withBusy(e, async () => {
-      const names = ['products', 'categories', 'groups', 'movements', 'users', 'audit', 'errors', 'config'];
-      const out = { sistema: 'Inventário Mediterrâneo', versao: ctx.APP_VERSION, geradoEm: new Date().toISOString(), colecoes: {} };
-      for (const name of names) {
-        const snap = await F.getDocs(F.collection(db, name));
-        out.colecoes[name] = snap.docs.map((d) => ({ id: d.id, ...plain(d.data()) }));
-      }
-      const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = h('a', { href: url, download: `backup-inventario-${new Date().toISOString().slice(0, 10)}.json` });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      const NAMES = { products: 'produtos', categories: 'grupos', groups: 'setores', movements: 'movimentações', users: 'usuários', audit: 'registros de histórico', errors: 'erros', config: 'configuração' };
-      const counts = Object.entries(out.colecoes).map(([k, v]) => `${v.length} ${NAMES[k] || k}`).join(', ');
-      toast(`Backup baixado (${counts}).`, 'success');
-      ctx.logAudit('Backup baixado', counts);
+    const names = ['products', 'categories', 'groups', 'movements', 'users', 'audit', 'errors', 'config'];
+    const out = { sistema: 'Inventário Mediterrâneo', versao: ctx.APP_VERSION, geradoEm: new Date().toISOString(), colecoes: {} };
+    for (const name of names) {
+      const snap = await F.getDocs(F.collection(db, name));
+      out.colecoes[name] = snap.docs.map((d) => ({ id: d.id, ...plain(d.data()) }));
+    }
+    const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: `backup-inventario-${new Date().toISOString().slice(0, 10)}.json` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const NAMES = { products: 'produtos', categories: 'grupos', groups: 'setores', movements: 'movimentações', users: 'usuários', audit: 'registros de histórico', errors: 'erros', config: 'configuração' };
+    const counts = Object.entries(out.colecoes).map(([k, v]) => `${v.length} ${NAMES[k] || k}`).join(', ');
+    toast(`Backup baixado (${counts}).`, 'success');
+    ctx.logAudit('Backup baixado', counts);
+  }
+
+  // ---------------------------------------------------------------
+  //  Reset do sistema (limpar dados de teste antes de entregar)
+  // ---------------------------------------------------------------
+  const RESET_OPTIONS = [
+    { key: 'estoque', label: 'Produtos e movimentações', collections: ['products', 'movements'], on: true },
+    { key: 'cadastros', label: 'Grupos e setores', collections: ['categories', 'groups'], on: true },
+    { key: 'historico', label: 'Histórico', collections: ['audit'], on: true },
+    { key: 'erros', label: 'Registro de erros', collections: ['errors'], on: true },
+    { key: 'avisos', label: 'Aviso geral e modo manutenção', config: true, on: true },
+    { key: 'contas', label: 'Contas de outras pessoas (a sua fica)', users: true, on: false }
+  ];
+
+  function resetCard() {
+    const boxes = RESET_OPTIONS.map((opt) => ({ opt, input: h('input', { type: 'checkbox', checked: opt.on }) }));
+    const backupBox = h('input', { type: 'checkbox', checked: true });
+    const button = h('button', { type: 'button', class: 'btn btn-danger' }, 'Resetar');
+    button.addEventListener('click', () => {
+      const chosen = boxes.filter((b) => b.input.checked).map((b) => b.opt);
+      if (!chosen.length) { toast('Marque o que quer apagar.', 'error'); return; }
+      confirmReset(chosen, backupBox.checked);
     });
+    return h('article', { class: 'panel dev-card dev-wide reset-card' },
+      h('h2', {}, 'Resetar o sistema'),
+      h('div', { class: 'reset-options' }, boxes.map(({ opt, input }) => h('label', { class: 'check' }, input, h('span', {}, opt.label)))),
+      h('label', { class: 'check reset-backup' }, backupBox, h('span', {}, 'Baixar backup antes de apagar')),
+      button);
+  }
+
+  function confirmReset(chosen, withBackup) {
+    const typed = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'RESETAR', 'aria-label': 'Digite RESETAR para confirmar' });
+    const go = h('button', { type: 'button', class: 'btn btn-danger', disabled: true }, 'Apagar agora');
+    const progress = h('p', { class: 'muted small', 'aria-live': 'polite' });
+    typed.addEventListener('input', () => { go.disabled = typed.value.trim().toUpperCase() !== 'RESETAR'; });
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      typed.disabled = true;
+      try {
+        await runReset(chosen, withBackup, (text) => { progress.textContent = text; });
+        closeModal();
+        toast('Sistema resetado.', 'success');
+        render();
+      } catch (error) {
+        progress.textContent = 'O reset parou no meio. O que já foi apagado continua apagado; tente de novo para terminar.';
+        ctx.reportError(error);
+        typed.disabled = false;
+      }
+    });
+    openModal({
+      title: 'Resetar o sistema',
+      body: h('div', { class: 'stack-form' },
+        h('p', {}, 'Vai ser apagado:'),
+        h('ul', { class: 'reset-list' }, chosen.map((o) => h('li', {}, o.label))),
+        h('p', { class: 'small' }, withBackup ? 'Um backup será baixado antes.' : h('strong', {}, 'Sem backup: não dá para desfazer.')),
+        field('Digite RESETAR para confirmar', typed),
+        progress),
+      actions: [h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'), go]
+    });
+  }
+
+  async function deleteAll(collectionName, onProgress, filter = () => true) {
+    const { F, db } = state.fb;
+    const snap = await F.getDocs(F.collection(db, collectionName));
+    const docs = snap.docs.filter(filter);
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = F.writeBatch(db);
+      for (const d of docs.slice(i, i + 400)) batch.delete(F.doc(db, collectionName, d.id));
+      await batch.commit();
+      onProgress(Math.min(i + 400, docs.length), docs.length);
+    }
+    return docs;
+  }
+
+  const LABELS = { products: 'produtos', movements: 'movimentações', categories: 'grupos', groups: 'setores', audit: 'registros do histórico', errors: 'erros' };
+
+  async function runReset(chosen, withBackup, say) {
+    const { F, db } = state.fb;
+    if (withBackup) { say('Baixando backup…'); await makeBackup(); }
+    const done = [];
+    for (const opt of chosen) {
+      for (const name of opt.collections || []) {
+        say(`Apagando ${LABELS[name]}…`);
+        const docs = await deleteAll(name, (n, total) => say(`Apagando ${LABELS[name]}… ${fmtNum(n)} de ${fmtNum(total)}`));
+        done.push(`${docs.length} ${LABELS[name]}`);
+      }
+      if (opt.config) {
+        say('Limpando aviso e manutenção…');
+        await F.setDoc(F.doc(db, 'config', 'app'), { notice: '', noticeTone: 'info', maintenance: false, maintenanceMessage: '', updatedAt: F.serverTimestamp(), updatedBy: state.user.uid }, { merge: true });
+        done.push('aviso e manutenção');
+      }
+      if (opt.users) {
+        say('Apagando contas…');
+        const me = state.user.uid;
+        const snap = await F.getDocs(F.collection(db, 'users'));
+        const others = snap.docs.filter((d) => d.id !== me);
+        for (const d of others) {
+          const username = d.data().username;
+          if (username) {
+            try { await F.deleteDoc(F.doc(db, 'usernames', username)); } catch { /* nome já liberado */ }
+          }
+          await F.deleteDoc(F.doc(db, 'users', d.id));
+        }
+        done.push(`${others.length} contas`);
+      }
+    }
+    // Primeiro registro do histórico novo
+    await F.addDoc(F.collection(db, 'audit'), ctx.auditEntry('Sistema resetado', done.join(', ')));
   }
 
   function downloadTemplate() {
@@ -412,7 +522,8 @@ export function createDev(ctx) {
         h('div', { class: 'row-gap' },
           fileLabel, fileInput,
           h('button', { type: 'button', class: 'btn btn-ghost', onclick: downloadTemplate }, 'Baixar modelo')),
-        previewBox));
+        previewBox),
+      resetCard());
   }
 
   // --- leitura de CSV (aceita ; ou , e campos entre aspas) ---

@@ -95,7 +95,9 @@ service cloud.firestore {
         // só junto com a criação do perfil, e o perfil aponta para este nome
         && !exists(userPath(request.auth.uid))
         && getAfter(userPath(request.auth.uid)).data.username == name;
-      allow update, delete: if false;
+      allow update: if false;
+      // Só o Dev, para limpar contas de teste (nunca a própria)
+      allow delete: if isDev() && resource.data.uid != request.auth.uid;
     }
 
     // ---------------- Usuários ----------------
@@ -139,7 +141,8 @@ service cloud.firestore {
             && request.resource.data.active is bool)
         );
 
-      allow delete: if false; // contas são desativadas, nunca apagadas
+      // Contas são desativadas; só o Dev pode apagar o perfil (reset do sistema), nunca o próprio
+      allow delete: if isDev() && uid != request.auth.uid;
     }
 
     // ---------------- Categorias e grupos ----------------
@@ -256,7 +259,8 @@ service cloud.firestore {
             ))
         );
 
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isDev(); // só no reset do sistema feito pelo Dev
     }
 
     // ---------------- Auditoria (histórico imutável) ----------------
@@ -269,7 +273,8 @@ service cloud.firestore {
         && str(request.resource.data.actorName, 1, 80)
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.at == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isDev(); // só no reset do sistema feito pelo Dev
     }
 
     // ---------------- Configuração geral (aviso, manutenção, atualização) ----------------
