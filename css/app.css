@@ -1349,3 +1349,6 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
 .banner-custom { border-bottom: 1px solid rgba(0, 0, 0, 0.12); }
 .banner-custom .banner-btn { border-color: currentColor; color: inherit; }
 @media (pointer: coarse) { .swatch { width: 42px; height: 42px; } }
+.reset-card .reset-backup { margin-bottom: 0.5rem; }
+.reset-log { margin-bottom: 0.2rem; }
+.reset-hint { margin: 0 0 1rem 2rem; }
