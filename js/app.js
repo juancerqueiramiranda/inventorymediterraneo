@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05.10';
+export const APP_VERSION = '2026.12.05.11';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -30,6 +30,18 @@ export const ROLES = {
   leitor: { label: 'Consulta', level: 1, desc: 'Só visualiza o estoque e o histórico.' },
   pendente: { label: 'Aguardando liberação', level: 0, desc: 'Conta nova. Não vê nada até ser liberada.' }
 };
+
+// Endereço (o que vem depois do # na barra) de cada tela fora do sistema
+const VIEW_HASH = {
+  verify: 'confirmar-email', username: 'escolher-usuario', password: 'criar-senha', maintenance: 'manutencao',
+  error: 'erro', pending: 'aguardando-liberacao', setup: 'configuracao'
+};
+const PANEL_HASH = { login: 'entrar', register: 'criar-conta', forgot: 'recuperar-senha' };
+const panelFromHash = (hash) => Object.keys(PANEL_HASH).find((k) => PANEL_HASH[k] === hash);
+const isScreenHash = (hash) => Boolean(panelFromHash(hash)) || Object.values(VIEW_HASH).includes(hash);
+function setHash(hash) {
+  if (hash && location.hash !== `#${hash}`) history.replaceState(null, '', `#${hash}`);
+}
 
 const MOVE_LABEL = { entrada: 'Entrada', saida: 'Saída', ajuste: 'Ajuste', inicial: 'Estoque inicial' };
 const UNITS = ['un', 'cx', 'pct', 'resma', 'rolo', 'par', 'kg', 'L', 'm'];
@@ -127,6 +139,12 @@ async function retryOpen(event) {
 function showView(name) {
   for (const view of $$('.view')) view.classList.toggle('hidden', view.id !== `view-${name}`);
   document.body.dataset.view = name;
+  if (name === 'auth') {
+    const visible = $$('.auth-panel').find((el) => !el.classList.contains('hidden'));
+    setHash(PANEL_HASH[visible?.id.replace('panel-', '')] || 'entrar');
+  } else if (VIEW_HASH[name]) {
+    setHash(VIEW_HASH[name]);
+  }
   if (name === 'boot') watchBoot(); else clearTimeout(bootTimer);
 }
 
@@ -257,7 +275,9 @@ async function handleAuth(user) {
   state.level = 0;
 
   if (!user) {
-    showAuthPanel('login');
+    // Se abriu direto em #criar-conta ou #recuperar-senha, começa nessa tela
+    showAuthPanel(state.authPanel || 'login');
+    state.authPanel = null;
     showView('auth');
     return;
   }
@@ -2291,6 +2311,7 @@ function showAuthPanel(panel) {
   for (const el of $$('.auth-panel')) el.classList.toggle('hidden', el.id !== `panel-${panel}`);
   for (const el of $$('.form-error, .form-ok', $('#view-auth'))) el.textContent = '';
   const first = $(`#panel-${panel} input`);
+  if (document.body.dataset.view === 'auth') setHash(PANEL_HASH[panel]);
   if (first && document.body.dataset.view === 'auth') first.focus();
 }
 
@@ -2360,10 +2381,13 @@ function bindStaticUi() {
   syncThemeButtons();
   window.addEventListener('hashchange', () => {
     const target = location.hash.slice(1);
-    if (document.body.dataset.view === 'app' && target && target !== state.section) showSection(target);
+    if (document.body.dataset.view === 'auth' && panelFromHash(target)) { showAuthPanel(panelFromHash(target)); return; }
+    if (document.body.dataset.view === 'app' && target && target !== state.section && !isScreenHash(target)) showSection(target);
   });
+  // Abriu já num endereço: tela do sistema (ex.: #produtos) ou de entrada (ex.: #criar-conta)
   const initial = location.hash.slice(1);
-  if (initial) state.section = initial === 'auditoria' ? 'historico' : initial;
+  if (panelFromHash(initial)) state.authPanel = panelFromHash(initial);
+  else if (initial && !isScreenHash(initial)) state.section = initial === 'auditoria' ? 'historico' : initial;
 
   document.addEventListener('click', (event) => {
     for (const menu of $$('details.more[open]')) if (!menu.contains(event.target)) menu.open = false;
