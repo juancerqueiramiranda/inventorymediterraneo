@@ -1,6 +1,6 @@
 // Guarda os arquivos do próprio site para abrir rápido e funcionar como aplicativo.
 // Os dados do inventário NÃO ficam guardados aqui: vêm sempre do Firebase.
-const CACHE = 'inventario-v33';
+const CACHE = 'inventario-v34';
 const SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   './js/dev.js',
   './manifest.webmanifest',
   './assets/logo.svg',
+  './assets/logo-login.svg',
   './assets/icon-192.png',
   './assets/icon-512.png'
 ];

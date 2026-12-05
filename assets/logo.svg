@@ -1,12 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Inventário Mediterrâneo">
-  <rect width="64" height="64" rx="14" fill="#0e2a47"/>
-  <g stroke="#0e2a47" stroke-width="0.6" stroke-linejoin="round">
-    <polygon points="32,12 50,21 32,30 14,21" fill="#7db8e8"/>
-    <polygon points="14,21 32,30 32,52 14,43" fill="#1d6fb8"/>
-    <polygon points="32,30 50,21 50,43 32,52" fill="#165a96"/>
-  </g>
-  <polygon points="20.76,17.62 25.24,15.38 43.24,24.38 38.76,26.62" fill="#e0a43a"/>
-  <polygon points="38.76,26.62 43.24,24.38 43.24,45.38 38.76,47.62" fill="#c98f2a"/>
-  <polyline points="14,21 32,30 50,21" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1"/>
-  <polyline points="18,40.5 18,28.5 23,35.5 28,31.5 28,45.5" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Inventário Mediterrâneo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a426e"/><stop offset="1" stop-color="#0b2340"/></linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9d4f5"/><stop offset="1" stop-color="#74b3e6"/></linearGradient>
+    <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f86d6"/><stop offset="1" stop-color="#1c66b3"/></linearGradient>
+    <linearGradient id="rf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d63a8"/><stop offset="1" stop-color="#144b84"/></linearGradient>
+    <linearGradient id="tp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd54a"/><stop offset="1" stop-color="#f2b81f"/></linearGradient>
+    <linearGradient id="ts" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2a915"/><stop offset="1" stop-color="#c98f10"/></linearGradient>
+    <radialGradient id="sh"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <ellipse cx="128" cy="211.0" rx="74.1" ry="8" fill="url(#sh)"/>
+  <polygon points="128.00,38.00 206.00,77.00 128.00,116.00 50.00,77.00" fill="url(#top)"/>
+  <polygon points="50.00,77.00 128.00,116.00 128.00,208.00 50.00,169.00" fill="url(#lf)"/>
+  <polygon points="128.00,116.00 206.00,77.00 206.00,169.00 128.00,208.00" fill="url(#rf)"/>
+  <polygon points="82.37,60.81 95.63,54.19 173.63,93.19 160.37,99.81" fill="url(#tp)"/>
+  <polygon points="160.37,99.81 173.63,93.19 173.63,164.94 160.37,171.57" fill="url(#ts)"/>
+  <line x1="128" y1="116" x2="128" y2="208" stroke="#0c3a6b" stroke-opacity=".35" stroke-width="1.5"/>
+  <polygon points="0,100 0,0 24,0 50,38 76,0 100,0 100,100 76,100 76,42 50,80 24,42 24,100" transform="matrix(0.5460 0.2730 0 0.5520 61.70 101.25)" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
 </svg>
