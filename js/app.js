@@ -162,6 +162,10 @@ window.addEventListener('unhandledrejection', (e) => logError(e.reason?.code || 
 //  Autenticação
 // =====================================================================
 const isAdminEmail = (email) => ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
+// Setor exclusivo: só o Dev coloca alguém nele (as regras do servidor garantem)
+const DEV_SECTOR = 'Desenvolvedor';
+const sectorOptions = () => Array.from($('#reg-sector').options).filter((o) => o.value).map((o) => o.value);
+
 const isDevEmail = (email) => DEV_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
 
 // ---------- Usuário no padrão nome.cmed ----------
@@ -799,7 +803,13 @@ function renderShell() {
   $('#who-name').textContent = myName();
   $('#who-user').textContent = state.profile?.username || '';
   $('#profile-user').value = state.profile?.username || '';
-  $('#profile-sector').value = state.profile?.sector || '';
+  const profileSector = $('#profile-sector');
+  const hasDevOption = Array.from(profileSector.options).some((o) => o.value === DEV_SECTOR);
+  const showDevOption = state.realLevel >= 5 || state.profile?.sector === DEV_SECTOR;
+  if (showDevOption && !hasDevOption) profileSector.append(h('option', { value: DEV_SECTOR }, DEV_SECTOR));
+  if (!showDevOption && hasDevOption) profileSector.querySelector(`option[value="${DEV_SECTOR}"]`).remove();
+  profileSector.value = state.profile?.sector || '';
+  profileSector.disabled = state.profile?.sector === DEV_SECTOR && state.realLevel < 5;
   const roleKey = isDevEmail(state.user?.email) ? 'dev' : isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
@@ -1453,11 +1463,25 @@ function renderUsers() {
 
     return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
       h('td', {}, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
-      h('td', {}, u.sector || h('span', { class: 'muted' }, '—')),
+      h('td', {}, sectorCell(u)),
       h('td', {}, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
       h('td', {}, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn),
       h('td', { class: 'nowrap muted' }, fmtDate(u.createdAt)));
   }));
+}
+
+function sectorCell(u) {
+  const chip = (text) => (text === DEV_SECTOR ? h('span', { class: 'role-chip role-dev' }, text) : text);
+  if (state.realLevel < 5 || state.viewAs) return u.sector ? chip(u.sector) : h('span', { class: 'muted' }, '—');
+  const options = [...sectorOptions(), DEV_SECTOR];
+  if (u.sector && !options.includes(u.sector)) options.unshift(u.sector);
+  const select = selectEl({ 'aria-label': `Setor de ${u.name}`, class: u.sector === DEV_SECTOR ? 'sector-dev' : '' },
+    [...(u.sector ? [] : [{ value: '', label: '—' }]), ...options.map((v) => ({ value: v, label: v }))], u.sector || '');
+  select.addEventListener('change', () => {
+    if (!select.value) return;
+    changeUser(u, { sector: select.value }, `Setor de ${u.name}: ${u.sector || '—'} → ${select.value}`, null);
+  });
+  return select;
 }
 
 async function changeUser(u, changes, detail, selectToRevert) {
@@ -1467,7 +1491,7 @@ async function changeUser(u, changes, detail, selectToRevert) {
     batch.update(F.doc(db, 'users', u.id), { ...changes, updatedAt: F.serverTimestamp() });
     batch.set(F.doc(F.collection(db, 'audit')), auditEntry('Acesso alterado', detail));
     await batch.commit();
-    toast('Acesso atualizado.', 'success');
+    toast('sector' in changes ? 'Setor atualizado.' : 'Acesso atualizado.', 'success');
   } catch (error) {
     if (selectToRevert) selectToRevert.value = u.role;
     reportError(error);

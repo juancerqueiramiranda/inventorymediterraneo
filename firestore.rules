@@ -101,6 +101,13 @@ service cloud.firestore {
     }
 
     // ---------------- Usuários ----------------
+    // Setor "Desenvolvedor": exclusivo. Só o Dev coloca ou tira alguém dele.
+    function devSectorOk() {
+      return isDev()
+        || request.resource.data.get('sector', '') == resource.data.get('sector', '')
+        || (request.resource.data.get('sector', '') != 'Desenvolvedor' && resource.data.get('sector', '') != 'Desenvolvedor');
+    }
+
     match /users/{uid} {
       allow read: if verified() && (request.auth.uid == uid || level() >= 4);
 
@@ -112,6 +119,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'username', 'sector', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
         && str(request.resource.data.name, 1, 80)
         && str(request.resource.data.sector, 1, 40)
+        && (request.resource.data.sector != 'Desenvolvedor' || isDev())
         && request.resource.data.username is string
         && existsAfter(usernamePath(request.resource.data.username))
         && getAfter(usernamePath(request.resource.data.username)).data.uid == uid
@@ -131,6 +139,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && str(request.resource.data.name, 1, 80)
         && (!('sector' in request.resource.data) || str(request.resource.data.sector, 1, 40))
+        && devSectorOk()
         && (
           (request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'updatedAt']))

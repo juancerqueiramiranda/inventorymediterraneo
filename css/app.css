@@ -757,3 +757,6 @@ select[aria-expanded="true"] { border-color: var(--aegean); background-color: #f
 .reset-backup { margin-bottom: 1rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
 .reset-list { margin: 0 0 0.75rem; padding-left: 1.2rem; }
 .reset-list li { margin-bottom: 0.2rem; font-weight: 600; }
+
+/* Setor exclusivo Desenvolvedor */
+.table select.sector-dev { background-color: #f1ecff; border-color: #cbbcf5; color: #3b2a75; font-weight: 600; }
