@@ -353,9 +353,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isDev()
         && docId == 'app'
-        && request.resource.data.keys().hasOnly(['notice', 'noticeTone', 'maintenance', 'maintenanceMessage', 'reloadToken', 'updatedAt', 'updatedBy'])
+        && request.resource.data.keys().hasOnly(['notice', 'noticeTone', 'noticeColor', 'maintenance', 'maintenanceMessage', 'reloadToken', 'updatedAt', 'updatedBy'])
         && str(request.resource.data.get('notice', ''), 0, 300)
         && request.resource.data.get('noticeTone', 'info') in ['info', 'warn']
+        && request.resource.data.get('noticeColor', '').matches('^(#[0-9a-fA-F]{6})?$') // cor do aviso (#rrggbb)
         && request.resource.data.get('maintenance', false) is bool
         && str(request.resource.data.get('maintenanceMessage', ''), 0, 300)
         && str(request.resource.data.get('reloadToken', ''), 0, 40)

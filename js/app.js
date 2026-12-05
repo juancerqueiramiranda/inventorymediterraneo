@@ -3,11 +3,11 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05.7';
+export const APP_VERSION = '2026.12.05.8';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
-  haptic
+  haptic, isHexColor, readableText
 } from './ui.js';
 
 // Celular ou tablet (Android, iPhone, iPad): no celular o sistema é só para consulta rápida, sem baixar o app.
@@ -1024,7 +1024,12 @@ function renderBanners() {
       h('button', { type: 'button', class: 'banner-btn', onclick: () => { showSection('dev'); $('[data-devtab="avisos"]')?.click(); } }, 'Gerenciar')));
   }
   if (cfg.notice) {
-    items.push(h('div', { class: `banner ${cfg.noticeTone === 'warn' ? 'banner-warn' : 'banner-info'}`, role: 'status' }, h('span', {}, cfg.notice)));
+    const custom = isHexColor(cfg.noticeColor);
+    items.push(h('div', {
+      class: `banner ${custom ? 'banner-custom' : cfg.noticeTone === 'warn' ? 'banner-warn' : 'banner-info'}`,
+      role: 'status',
+      style: custom ? { backgroundColor: cfg.noticeColor, color: readableText(cfg.noticeColor) } : undefined
+    }, h('span', {}, cfg.notice)));
   }
   if (state.viewAs && state.realLevel >= 5) {
     const label = Object.values(ROLES).find((r) => r.level === state.viewAs)?.label || '';

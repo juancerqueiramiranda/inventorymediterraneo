@@ -1327,3 +1327,25 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
 .cal-year { width: 30px; }
 #profile-role.role-dev { background: none; padding: 0; color: #6d4fd1; }
 :root[data-theme="dark"] #profile-role.role-dev { background: none; color: #c4b2ff; }
+
+/* Cor do aviso geral (Dev) */
+.color-field { display: grid; gap: 0.75rem; }
+.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.swatch {
+  position: relative; width: 36px; height: 36px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); transition: transform 0.12s, box-shadow 0.12s;
+}
+.swatch:hover { transform: scale(1.08); }
+.swatch[aria-pressed="true"], .swatch-custom.is-on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+.swatch-custom {
+  display: inline-flex; align-items: center; justify-content: center; overflow: hidden;
+  background: conic-gradient(#e0483f, #e0a43a, #e6d84a, #2f8a6b, #1d6fb8, #7c5cd6, #d6457f, #e0483f);
+  color: #fff; font-size: 1.2rem; font-weight: 700;
+}
+.swatch-custom span { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.swatch-custom.is-on span { text-shadow: none; }
+.color-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.notice-preview { position: static; border-radius: var(--r-sm); font-size: 0.9rem; }
+.banner-custom { border-bottom: 1px solid rgba(0, 0, 0, 0.12); }
+.banner-custom .banner-btn { border-color: currentColor; color: inherit; }
+@media (pointer: coarse) { .swatch { width: 42px; height: 42px; } }
