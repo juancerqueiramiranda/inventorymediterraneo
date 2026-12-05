@@ -1,7 +1,7 @@
 # Inventário Mediterrâneo
 
 Sistema de controle de estoque do almoxarifado do Colégio Mediterrâneo (Salvador, BA).
-Funciona no navegador e pode ser **instalado como aplicativo** no Windows, Mac, Linux, Android e iPhone.
+Funciona no navegador (computador e celular) e pode ser **instalado como programa** no Windows, Mac e Linux.
 
 **Endereço:** https://juancerqueiramiranda.github.io/inventorymediterraneo/
 
@@ -125,9 +125,9 @@ No Windows, o botão **Baixar o App** baixa `Inventario-Mediterraneo-Setup.exe` 
 
 O código do programa fica em `desktop/` (Tauri). O instalador é gerado num computador Windows do GitHub pelo workflow **Programa Windows** sempre que `desktop/` muda (ou em Actions → Programa Windows → Run workflow) e publicado em **Releases**.
 
-## Instalar no celular
+## No celular
 
-Android (Chrome): menu ⋮ → **Instalar app**. iPhone (Safari): Compartilhar → **Adicionar à Tela de Início**. No celular, o botão **Baixar o App** mostra esse passo a passo.
+No celular (Android e iPhone) o sistema é para uso rápido pelo navegador: **não tem botão de baixar o app**. A tela foi pensada para o toque: barra de atalhos embaixo (Painel, Produtos, Movimentos e Menu), tabelas que viram cartões, janelas que sobem de baixo, campos que não dão zoom sozinho no iPhone e respeito ao entalhe e à barra de gestos.
 
 ## Logo
 
