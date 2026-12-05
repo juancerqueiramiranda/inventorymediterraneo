@@ -1,0 +1,7 @@
+# Não precisa publicar no site
+desktop/
+.github/
+firebase.json
+.firebaserc
+firestore.rules
+firestore.indexes.json
