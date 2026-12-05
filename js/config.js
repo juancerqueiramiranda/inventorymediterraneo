@@ -24,7 +24,8 @@ export const ADMIN_EMAILS = ['juancerqueiramiranda@gmail.com'];
 // Quem garante de verdade é devEmails() em firestore.rules — mantenha as duas iguais.
 export const DEV_EMAILS = ['juancerqueiramiranda@gmail.com'];
 
-// Sai da conta sozinho depois deste tempo sem uso (computador compartilhado).
-export const IDLE_MINUTES = 30;
+// Sair da conta sozinho depois de X minutos sem uso. 0 = desligado
+// (cada pessoa usa o próprio computador). Para religar, coloque os minutos, ex.: 30.
+export const IDLE_MINUTES = 0;
 
 export const ORG_NAME = 'Colégio Mediterrâneo';
