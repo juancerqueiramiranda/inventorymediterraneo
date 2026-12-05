@@ -482,7 +482,7 @@ export function createDev(ctx) {
     return docs;
   }
 
-  const LABELS = { products: 'produtos', movements: 'movimentações', categories: 'grupos', groups: 'setores', audit: 'registros do histórico', errors: 'erros' };
+  const LABELS = { products: 'produtos', movements: 'movimentações', loans: 'empréstimos', categories: 'grupos', groups: 'setores', audit: 'registros do histórico', errors: 'erros' };
 
   async function runReset(chosen, withBackup, say) {
     const { F, db } = state.fb;
