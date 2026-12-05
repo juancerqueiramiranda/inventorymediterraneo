@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.05.6';
+export const APP_VERSION = '2026.12.05.7';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -858,6 +858,9 @@ function renderShell() {
   const roleKey = isDevEmail(state.user?.email) ? 'dev' : isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
+  // Desenvolvedor aparece em roxo, como tudo que é do Dev
+  $('#who-role').classList.toggle('role-dev', roleKey === 'dev');
+  $('#profile-role').classList.toggle('role-dev', roleKey === 'dev');
   $('#profile-name').value = state.profile?.name || '';
   $('#profile-email').value = state.user?.email || '';
   $('#pw-username').value = state.profile?.username || state.user?.email || '';
