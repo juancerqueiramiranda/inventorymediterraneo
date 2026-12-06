@@ -1362,3 +1362,37 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .date-btn[aria-expanded="true"] { border-color: var(--aegean); }
 .forgot-inline { align-self: flex-start; margin-top: -0.4rem; font-size: 0.88rem; }
 .forgot-inline:disabled { color: var(--ink-2); cursor: default; text-decoration: none; }
+
+/* =====================================================================
+   Chamados
+   ===================================================================== */
+.section-intro { margin: -0.5rem 0 1rem; max-width: 70ch; }
+.ticket-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.ticket-list .empty { padding: 1.5rem; text-align: center; color: var(--ink-2); background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+.ticket-card {
+  display: grid; gap: 0.35rem; width: 100%; padding: 0.9rem 1.1rem; text-align: left; cursor: pointer;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; font: inherit;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.ticket-card:hover { border-color: var(--aegean); }
+.ticket-card.is-unread { border-left: 4px solid var(--aegean); }
+.ticket-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.8rem; }
+.ticket-type { color: var(--ink-2); font-weight: 600; }
+.ticket-subject { font-size: 1rem; }
+.ticket-meta { font-size: 0.85rem; color: var(--ink-2); }
+.ticket-status { padding: 0.1rem 0.55rem; border-radius: 4px; font-weight: 700; }
+.ticket-status.st-aberto { background: #fff1d6; color: #8a5a10; }
+.ticket-status.st-andamento { background: var(--aegean-soft); color: var(--aegean-dark); }
+.ticket-status.st-resolvido { background: var(--sea-soft); color: #1f6b52; }
+.ticket-new { padding: 0.1rem 0.55rem; border-radius: 4px; background: var(--aegean); color: #fff; font-weight: 700; }
+.ticket-view { display: grid; gap: 1rem; }
+.ticket-info { margin: 0; padding: 0.8rem 1rem; background: var(--mist); border-radius: var(--r-md); }
+.ticket-info dd { overflow-wrap: anywhere; }
+.ticket-thread { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; max-height: 46vh; overflow-y: auto; }
+.ticket-msg { padding: 0.7rem 0.9rem; border-radius: 12px; background: var(--mist); max-width: 88%; }
+.ticket-msg.mine { justify-self: end; background: var(--aegean-soft); }
+.ticket-msg.from-support:not(.mine) { border-left: 3px solid var(--aegean); }
+.ticket-msg-head { display: block; font-size: 0.8rem; margin-bottom: 0.25rem; }
+.ticket-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+:root[data-theme="dark"] .ticket-status.st-aberto { background: #3a2e14; color: #e8b866; }
+:root[data-theme="dark"] .ticket-status.st-resolvido { background: #14322a; color: #6fd3a8; }

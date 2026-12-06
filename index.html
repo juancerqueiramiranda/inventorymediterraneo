@@ -344,6 +344,7 @@
         <button type="button" class="nav-item" data-section="cadastros" data-min="3">Grupos e setores</button>
         <button type="button" class="nav-item" data-section="usuarios" data-min="4">Usuários <span class="nav-badge hidden" id="pending-badge"></span></button>
         <button type="button" class="nav-item" data-section="historico" data-min="4">Histórico</button>
+        <button type="button" class="nav-item" data-section="chamados" data-min="1">Chamados <span class="nav-badge nav-badge-alert hidden" id="tickets-badge" title="Chamados com novidade"></span></button>
         <button type="button" class="nav-item" data-section="perfil" data-min="1">Minha conta</button>
         <button type="button" class="nav-item nav-dev" data-section="dev" data-min="5">Dev <span class="nav-badge hidden" id="dev-badge"></span></button>
       </nav>
@@ -638,6 +639,23 @@
       </section>
 
       <!-- Minha conta -->
+      <!-- Chamados -->
+      <section class="section hidden" id="sec-chamados">
+        <header class="section-head">
+          <h1>Chamados</h1>
+          <div class="head-actions">
+            <button type="button" class="btn btn-primary" id="new-ticket">Abrir chamado</button>
+          </div>
+        </header>
+        <p class="muted section-intro" id="tickets-intro">Teve problema com a conta, encontrou algo que não funciona ou tem uma dúvida? Abra um chamado e acompanhe a resposta por aqui.</p>
+        <div class="chips hidden" id="ticket-chips" role="group" aria-label="Mostrar chamados">
+          <button type="button" class="chip" data-ticket="pendentes" aria-pressed="true">Abertos <span class="chip-count"></span></button>
+          <button type="button" class="chip" data-ticket="resolvido" aria-pressed="false">Resolvidos</button>
+          <button type="button" class="chip" data-ticket="" aria-pressed="false">Todos</button>
+        </div>
+        <ul class="ticket-list" id="ticket-list"></ul>
+      </section>
+
       <section class="section hidden" id="sec-perfil">
         <header class="section-head">
           <h1>Minha conta</h1>

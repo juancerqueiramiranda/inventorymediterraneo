@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.06.1';
+export const APP_VERSION = '2026.12.06.2';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -61,6 +61,9 @@ const state = {
   users: [],
   audit: [],
   loans: [],
+  tickets: [],
+  ticketFilter: 'pendentes',
+  prevSection: '',     // tela em que a pessoa estava antes de abrir Chamados
   stockFilter: '',     // atalho da busca: '', 'falta', 'baixo', 'cheio', 'validade'
   loanFilter: 'aberto',
   quick: null,         // entrada/saída rápida aberta no celular: { id, type, qty }
@@ -163,6 +166,7 @@ function reportError(error, where) {
 // ---------- Registro automático de erros (só o Dev vê) ----------
 const loggedRecently = new Map();
 let loggedCount = 0;
+const recentErrors = []; // últimos erros desta sessão, vão junto quando a pessoa abre um chamado
 function logError(code, message, where) {
   try {
     const user = state.fb?.auth.currentUser;
@@ -170,6 +174,8 @@ function logError(code, message, where) {
     const key = `${code}|${where}`;
     if (Date.now() - (loggedRecently.get(key) || 0) < 60000) return; // não repete o mesmo erro em menos de 1 min
     loggedRecently.set(key, Date.now());
+    recentErrors.unshift(`${code}: ${String(message || '').slice(0, 120)}`);
+    recentErrors.length = Math.min(recentErrors.length, 4);
     loggedCount += 1;
     const { F, db } = state.fb;
     F.addDoc(F.collection(db, 'errors'), {
@@ -795,6 +801,16 @@ function startDataListeners() {
     if (error?.code === 'permission-denied') { state.loansBlocked = true; state.loans = []; renderLoans(); return; }
     reportError(error, 'leitura de loans');
   }));
+  // Chamados: o suporte vê todos; cada pessoa, só os seus
+  state.listeners.push(F.onSnapshot(
+    isSupport() ? F.query(F.collection(db, 'tickets'), F.orderBy('updatedAt', 'desc'), F.limit(300))
+                : F.query(F.collection(db, 'tickets'), F.where('by', '==', state.user.uid)),
+    (snap) => {
+      state.tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (toDate(b.updatedAt)?.getTime() || 0) - (toDate(a.updatedAt)?.getTime() || 0));
+      renderTickets();
+    },
+    (error) => { if (error?.code !== 'permission-denied') reportError(error, 'leitura de chamados'); state.ticketsBlocked = true; renderTickets(); }));
   if (state.realLevel >= 4) {
     listen(F.query(F.collection(db, 'users'), F.orderBy('createdAt', 'desc')), 'users', () => { renderUsers(); renderPendingBadge(); });
     listen(F.query(F.collection(db, 'audit'), F.orderBy('at', 'desc'), F.limit(300)), 'audit', renderAudit);
@@ -812,7 +828,7 @@ function stopDataListeners() {
     state.dayUnsub[key] = null;
     state.day[key] = null;
   }
-  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [], errors: [], loans: [], quick: null });
+  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [], errors: [], loans: [], tickets: [], quick: null });
   state.report = { month: null, items: null, loading: false, key: '' };
 }
 
@@ -942,6 +958,7 @@ function setMenu(open) {
 }
 
 function showSection(section) {
+  if (section === 'chamados' && state.section && state.section !== 'chamados') state.prevSection = state.section;
   if (!canSee(section)) section = 'painel';
   state.section = section;
   document.body.dataset.section = section;
@@ -2248,6 +2265,218 @@ async function onChangePassword(event) {
   });
 }
 
+// =====================================================================
+//  Chamados (suporte)
+// =====================================================================
+// Quem atende os chamados. Hoje só o Dev (igual a isSupport() no firestore.rules).
+const isSupport = () => state.realLevel >= 5;
+const TICKET_TYPES = {
+  conta: 'Problema com a conta', bug: 'Algo não funciona', duvida: 'Dúvida ou pedido', sugestao: 'Sugestão', outro: 'Outro'
+};
+const TICKET_STATUS = { aberto: 'Aberto', andamento: 'Em andamento', resolvido: 'Resolvido' };
+const SECTION_NAMES = {
+  painel: 'Painel', produtos: 'Produtos', movimentos: 'Movimentações', emprestimos: 'Empréstimos', relatorio: 'Relatório do mês',
+  cadastros: 'Grupos e setores', usuarios: 'Usuários', historico: 'Histórico', perfil: 'Minha conta', dev: 'Dev'
+};
+const unreadFor = (t) => (isSupport() && t.by !== state.user?.uid ? t.unreadForSupport : t.unreadForUser);
+
+function renderTickets() {
+  const list = $('#ticket-list');
+  if (!list) return;
+  const support = isSupport();
+  $('#ticket-chips').classList.toggle('hidden', !support);
+  $('#tickets-intro').textContent = support
+    ? 'Chamados abertos pelas pessoas do sistema. Os mais recentes ficam em cima.'
+    : 'Teve problema com a conta, encontrou algo que não funciona ou tem uma dúvida? Abra um chamado e acompanhe a resposta por aqui.';
+  const unread = state.tickets.filter(unreadFor).length;
+  $('#tickets-badge').textContent = unread;
+  $('#tickets-badge').classList.toggle('hidden', !unread);
+  const pending = state.tickets.filter((t) => t.status !== 'resolvido').length;
+  for (const chip of $$('#ticket-chips .chip')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.ticket === state.ticketFilter));
+    const counter = chip.querySelector('.chip-count');
+    if (counter) counter.textContent = pending || '';
+  }
+  if (state.ticketsBlocked) {
+    clear(list, h('li', { class: 'empty' }, support
+      ? 'Os chamados ainda não foram liberados no banco: publique o firestore.rules atualizado no Firebase (Firestore → Regras).'
+      : 'Os chamados ainda estão sendo ativados. Tente de novo mais tarde.'));
+    $('#new-ticket').disabled = true;
+    return;
+  }
+  $('#new-ticket').disabled = false;
+  const shown = state.tickets.filter((t) => !support || !state.ticketFilter
+    || (state.ticketFilter === 'pendentes' ? t.status !== 'resolvido' : t.status === state.ticketFilter));
+  if (!shown.length) {
+    clear(list, h('li', { class: 'empty' }, state.tickets.length
+      ? 'Nenhum chamado com esse filtro.'
+      : support ? 'Nenhum chamado ainda.' : 'Você ainda não abriu nenhum chamado.'));
+    return;
+  }
+  clear(list, shown.map((t) => h('li', {},
+    h('button', { type: 'button', class: `ticket-card${unreadFor(t) ? ' is-unread' : ''}`, onclick: () => openTicket(t.id) },
+      h('span', { class: 'ticket-top' },
+        h('span', { class: `ticket-status st-${t.status}` }, TICKET_STATUS[t.status] || t.status),
+        h('span', { class: 'ticket-type' }, TICKET_TYPES[t.type] || t.type),
+        unreadFor(t) ? h('span', { class: 'ticket-new' }, support ? 'Novidade' : 'Nova resposta') : null),
+      h('strong', { class: 'ticket-subject' }, t.subject),
+      h('span', { class: 'ticket-meta' },
+        support ? `${t.byName}${t.username ? ` (${t.username})` : ''} · ` : '',
+        `Aberto em ${fmtDateTime(t.at)}`,
+        t.updatedAt && toDate(t.updatedAt)?.getTime() !== toDate(t.at)?.getTime() ? ` · atualizado ${fmtDateTime(t.updatedAt)}` : '')))));
+}
+
+function openTicketForm() {
+  const type = selectEl({ required: true }, [{ value: '', label: 'Escolha o tipo' }, ...Object.entries(TICKET_TYPES).map(([value, label]) => ({ value, label }))], '');
+  const subject = h('input', { type: 'text', maxlength: 100, required: true, placeholder: 'Ex.: Não consigo dar saída no papel A4' });
+  const text = h('textarea', { maxlength: 2000, rows: 5, required: true, placeholder: 'Conte o que aconteceu, o que você estava tentando fazer e, se der, o que apareceu na tela.' });
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const from = SECTION_NAMES[state.prevSection] || '';
+  const form = h('form', { class: 'stack-form', novalidate: true, onsubmit: (e) => saveTicket(e, { type, subject, text }, errorEl) },
+    field('Tipo', type),
+    field('Assunto', subject),
+    field('O que aconteceu?', text),
+    h('p', { class: 'muted small' }, `Junto com o chamado vão, sozinhos, ${from ? `a tela em que você estava (${from}), ` : ''}o tipo de aparelho e a versão do sistema, para ajudar a entender o problema.`),
+    errorEl,
+    h('div', { class: 'modal-actions' },
+      h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'),
+      h('button', { type: 'submit', class: 'btn btn-primary' }, 'Enviar chamado')));
+  openModal({ title: 'Abrir chamado', body: form });
+}
+
+async function saveTicket(event, f, errorEl) {
+  event.preventDefault();
+  errorEl.textContent = '';
+  const subject = f.subject.value.trim();
+  const text = f.text.value.trim();
+  const fail = (msg) => { haptic('erro'); errorEl.textContent = msg; };
+  if (!f.type.value) return fail('Escolha o tipo do chamado.');
+  if (!subject) return fail('Escreva o assunto.');
+  if (!text) return fail('Conte o que aconteceu.');
+  haptic();
+  const { F, db } = state.fb;
+  await busy(event.submitter, async () => {
+    try {
+      const ref = F.doc(F.collection(db, 'tickets'));
+      const batch = F.writeBatch(db);
+      batch.set(ref, {
+        type: f.type.value, subject, status: 'aberto',
+        by: state.user.uid, byName: myName(), username: state.profile?.username || '', email: state.user.email,
+        section: SECTION_NAMES[state.prevSection] || '',
+        env: isDesktopApp() ? 'programa' : isMobileDevice() ? 'celular' : 'navegador',
+        version: APP_VERSION, ua: navigator.userAgent.slice(0, 220), recentErrors: recentErrors.join(' | ').slice(0, 600),
+        unreadForSupport: true, unreadForUser: false, at: F.serverTimestamp(), updatedAt: F.serverTimestamp()
+      });
+      batch.set(F.doc(F.collection(db, 'tickets', ref.id, 'messages')), {
+        text, by: state.user.uid, byName: myName(), support: isSupport(), at: F.serverTimestamp()
+      });
+      await batch.commit();
+      closeModal();
+      toast('Chamado enviado. A resposta aparece aqui em Chamados.', 'success');
+    } catch (error) {
+      haptic('erro');
+      errorEl.textContent = friendlyError(error);
+    }
+  });
+}
+
+let ticketUnsub = null;
+function openTicket(id) {
+  const t = state.tickets.find((x) => x.id === id);
+  if (!t) return;
+  const { F, db } = state.fb;
+  const support = isSupport();
+  const mine = t.by === state.user.uid;
+  const thread = h('ol', { class: 'ticket-thread', 'aria-live': 'polite' }, h('li', { class: 'muted small' }, 'Carregando a conversa…'));
+  const reply = h('textarea', { maxlength: 2000, rows: 3, placeholder: support && !mine ? 'Escreva a resposta para a pessoa' : 'Escreva uma mensagem' });
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const statusPick = support
+    ? selectEl({}, Object.entries(TICKET_STATUS).map(([value, label]) => ({ value, label })), t.status)
+    : null;
+
+  // Marca como lido
+  const readField = support && !mine ? 'unreadForSupport' : 'unreadForUser';
+  if (t[readField]) F.updateDoc(F.doc(db, 'tickets', id), { [readField]: false }).catch(() => {});
+
+  const info = support
+    ? h('dl', { class: 'kv ticket-info' },
+        h('div', {}, h('dt', {}, 'Quem abriu'), h('dd', {}, `${t.byName}${t.username ? ` (${t.username})` : ''}`)),
+        h('div', {}, h('dt', {}, 'E-mail'), h('dd', {}, t.email)),
+        h('div', {}, h('dt', {}, 'Tipo'), h('dd', {}, TICKET_TYPES[t.type] || t.type)),
+        t.section ? h('div', {}, h('dt', {}, 'Estava em'), h('dd', {}, t.section)) : null,
+        h('div', {}, h('dt', {}, 'Aparelho'), h('dd', {}, `${t.env || '—'} · versão ${t.version || '—'}`)),
+        t.ua ? h('div', {}, h('dt', {}, 'Navegador'), h('dd', { class: 'small' }, t.ua)) : null,
+        t.recentErrors ? h('div', {}, h('dt', {}, 'Erros recentes'), h('dd', { class: 'small' }, t.recentErrors)) : null)
+    : h('p', { class: 'muted small' }, `${TICKET_TYPES[t.type] || ''} · aberto em ${fmtDateTime(t.at)}`);
+
+  const send = async (event) => {
+    event.preventDefault();
+    errorEl.textContent = '';
+    const text = reply.value.trim();
+    const newStatus = statusPick ? statusPick.value : (t.status === 'resolvido' ? 'aberto' : t.status);
+    if (!text && (!statusPick || newStatus === t.status)) { errorEl.textContent = 'Escreva uma mensagem.'; return; }
+    haptic();
+    await busy(event.submitter, async () => {
+      try {
+        const batch = F.writeBatch(db);
+        if (text) {
+          batch.set(F.doc(F.collection(db, 'tickets', id, 'messages')), {
+            text, by: state.user.uid, byName: myName(), support, at: F.serverTimestamp()
+          });
+        }
+        const answeringOther = support && !mine;
+        batch.update(F.doc(db, 'tickets', id), {
+          status: newStatus,
+          unreadForSupport: answeringOther ? false : Boolean(text) || t.unreadForSupport === true,
+          unreadForUser: answeringOther ? Boolean(text) || newStatus !== t.status : false,
+          updatedAt: F.serverTimestamp()
+        });
+        await batch.commit();
+        t.status = newStatus;
+        reply.value = '';
+        toast(text ? 'Mensagem enviada.' : 'Situação atualizada.', 'success');
+      } catch (error) {
+        haptic('erro');
+        errorEl.textContent = friendlyError(error);
+      }
+    });
+  };
+
+  const closeBtn = !support && t.status !== 'resolvido'
+    ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: async (e) => {
+        await busy(e.currentTarget, async () => {
+          try {
+            await F.updateDoc(F.doc(db, 'tickets', id), { status: 'resolvido', unreadForSupport: true, updatedAt: F.serverTimestamp() });
+            toast('Chamado encerrado.', 'success');
+            closeModal();
+          } catch (error) { toast(friendlyError(error), 'error'); }
+        });
+      } }, 'Já resolveu, encerrar')
+    : null;
+
+  const form = h('form', { class: 'stack-form ticket-reply', novalidate: true, onsubmit: send },
+    statusPick ? field('Situação', statusPick) : null,
+    field(support && !mine ? 'Responder' : (t.status === 'resolvido' ? 'Mandar mensagem (reabre o chamado)' : 'Mandar mensagem'), reply),
+    errorEl,
+    h('div', { class: 'modal-actions' }, closeBtn,
+      h('button', { type: 'submit', class: 'btn btn-primary' }, support && !mine ? 'Enviar resposta' : 'Enviar')));
+
+  openModal({ title: t.subject, body: h('div', { class: 'ticket-view' }, info, thread, form), wide: true });
+
+  // Conversa em tempo real enquanto a janela estiver aberta
+  if (ticketUnsub) ticketUnsub();
+  ticketUnsub = F.onSnapshot(F.query(F.collection(db, 'tickets', id, 'messages'), F.orderBy('at', 'asc')), (snap) => {
+    const msgs = snap.docs.map((d) => d.data());
+    clear(thread, msgs.length ? msgs.map((m) => h('li', { class: `ticket-msg${m.support ? ' from-support' : ''}${m.by === state.user.uid ? ' mine' : ''}` },
+      h('span', { class: 'ticket-msg-head' }, h('strong', {}, m.support ? `${m.byName} · Suporte` : m.byName), ' ', h('span', { class: 'muted' }, fmtDateTime(m.at))),
+      h('p', {}, m.text))) : h('li', { class: 'muted small' }, 'Sem mensagens.'));
+    thread.scrollTop = thread.scrollHeight;
+  }, (error) => { reportError(error, 'conversa do chamado'); });
+  const modal = $('#modal');
+  const stop = () => { if (ticketUnsub) { ticketUnsub(); ticketUnsub = null; } modal.removeEventListener('close', stop); };
+  modal.addEventListener('close', stop);
+}
+
 // "Esqueci minha senha" em Minha conta: manda o link de troca para o e-mail da conta
 const maskEmail = (email) => {
   const [user, domain] = String(email).split('@');
@@ -2361,6 +2590,10 @@ function bindStaticUi() {
   $('#form-register').addEventListener('submit', onRegister);
   $('#form-forgot').addEventListener('submit', onForgot);
   $('#pw-forgot').addEventListener('click', onForgotInside);
+  $('#new-ticket').addEventListener('click', openTicketForm);
+  for (const chip of $$('#ticket-chips .chip')) {
+    chip.addEventListener('click', () => { state.ticketFilter = chip.dataset.ticket; renderTickets(); });
+  }
   $('#form-username').addEventListener('submit', onChooseUsername);
   $('#form-create-password').addEventListener('submit', onCreatePassword);
   $('#login-google').addEventListener('click', (e) => onGoogle(e, $('#login-error')));
@@ -2403,12 +2636,12 @@ function bindStaticUi() {
   window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setMenu(false); });
   // Bolinha no "Menu" da barra de baixo quando há pessoas aguardando ou erros novos
   const syncMenuBadge = () => {
-    const any = ['#pending-badge', '#dev-badge', '#loans-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
+    const any = ['#pending-badge', '#dev-badge', '#loans-badge', '#tickets-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
     $('#tab-menu-badge').classList.toggle('hidden', !any);
   };
   const badgeWatch = new MutationObserver(syncMenuBadge);
-  for (const id of ['#pending-badge', '#dev-badge', '#loans-badge']) badgeWatch.observe($(id), { attributes: true, attributeFilter: ['class'] });
-  for (const id of ['#pending-badge', '#dev-badge', '#loans-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
+  for (const id of ['#pending-badge', '#dev-badge', '#loans-badge', '#tickets-badge']) badgeWatch.observe($(id), { attributes: true, attributeFilter: ['class'] });
+  for (const id of ['#pending-badge', '#dev-badge', '#loans-badge', '#tickets-badge']) badgeWatch.observe($(id).closest('.nav-item'), { attributes: true, attributeFilter: ['class'] });
   if (isMobileDevice()) $('#login-remember-label').textContent = 'Manter conectado neste aparelho';
   watchKeyboard();
   // Tema: Auto (segue o aparelho), Claro ou Escuro — fica guardado neste aparelho

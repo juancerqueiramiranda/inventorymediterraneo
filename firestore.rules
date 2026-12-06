@@ -365,6 +365,78 @@ service cloud.firestore {
     }
 
     // ---------------- Registro de erros (só o Dev lê) ----------------
+    // ---------------- Chamados (suporte) ----------------
+    // Quem atende os chamados. Hoje só o Dev; para incluir um time de TI no
+    // futuro, basta acrescentar a condição aqui (e em SUPPORT no js/app.js).
+    function isSupport() {
+      return isDev();
+    }
+
+    function ticketPath(id) {
+      return /databases/$(database)/documents/tickets/$(id);
+    }
+
+    match /tickets/{id} {
+      // Cada pessoa vê só os próprios chamados; o suporte vê todos
+      allow read: if verified() && (resource.data.by == request.auth.uid || isSupport());
+
+      // Qualquer pessoa com cadastro abre chamado (até quem ainda aguarda liberação)
+      allow create: if verified()
+        && exists(userPath(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['type', 'subject', 'status', 'by', 'byName', 'username', 'email',
+                                                 'section', 'env', 'version', 'ua', 'recentErrors',
+                                                 'unreadForSupport', 'unreadForUser', 'at', 'updatedAt'])
+        && request.resource.data.type in ['conta', 'bug', 'duvida', 'sugestao', 'outro']
+        && str(request.resource.data.subject, 1, 100)
+        && request.resource.data.status == 'aberto'
+        && request.resource.data.by == request.auth.uid
+        && str(request.resource.data.byName, 1, 80)
+        && str(request.resource.data.get('username', ''), 0, 40)
+        && request.resource.data.email == request.auth.token.email
+        && str(request.resource.data.get('section', ''), 0, 40)
+        && str(request.resource.data.get('env', ''), 0, 30)
+        && str(request.resource.data.get('version', ''), 0, 30)
+        && str(request.resource.data.get('ua', ''), 0, 220)
+        && str(request.resource.data.get('recentErrors', ''), 0, 600)
+        && request.resource.data.unreadForSupport == true
+        && request.resource.data.unreadForUser == false
+        && request.resource.data.at == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // Quem abriu: pode marcar como lido, encerrar ou reabrir (ao responder)
+      allow update: if verified()
+        && resource.data.by == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'unreadForSupport', 'unreadForUser', 'updatedAt'])
+        && (request.resource.data.status == resource.data.status || request.resource.data.status in ['aberto', 'resolvido'])
+        && request.resource.data.unreadForSupport is bool
+        && request.resource.data.unreadForUser is bool
+        && (request.resource.data.updatedAt == resource.data.updatedAt || request.resource.data.updatedAt == request.time);
+
+      // Suporte: muda a situação e marca lido/não lido
+      allow update: if isSupport()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'unreadForSupport', 'unreadForUser', 'updatedAt'])
+        && request.resource.data.status in ['aberto', 'andamento', 'resolvido']
+        && request.resource.data.unreadForSupport is bool
+        && request.resource.data.unreadForUser is bool
+        && (request.resource.data.updatedAt == resource.data.updatedAt || request.resource.data.updatedAt == request.time);
+
+      allow delete: if isDev();
+
+      // Conversa do chamado
+      match /messages/{msgId} {
+        allow read: if verified() && (get(ticketPath(id)).data.by == request.auth.uid || isSupport());
+        allow create: if verified()
+          && (get(ticketPath(id)).data.by == request.auth.uid || isSupport())
+          && request.resource.data.keys().hasOnly(['text', 'by', 'byName', 'support', 'at'])
+          && str(request.resource.data.text, 1, 2000)
+          && request.resource.data.by == request.auth.uid
+          && str(request.resource.data.byName, 1, 80)
+          && request.resource.data.support == isSupport()
+          && request.resource.data.at == request.time;
+        allow delete: if isDev();
+      }
+    }
+
     match /errors/{id} {
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly(['code', 'message', 'where', 'env', 'version', 'ua', 'uid', 'email', 'username', 'at'])
