@@ -1360,3 +1360,5 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .check input[type="checkbox"]:hover:not(:disabled) { border-color: var(--aegean); }
 .btn-google:hover:not(:disabled) { border-color: var(--aegean); }
 .date-btn[aria-expanded="true"] { border-color: var(--aegean); }
+.forgot-inline { align-self: flex-start; margin-top: -0.4rem; font-size: 0.88rem; }
+.forgot-inline:disabled { color: var(--ink-2); cursor: default; text-decoration: none; }

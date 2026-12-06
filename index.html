@@ -688,12 +688,14 @@
                 <span class="field-label">Senha atual</span>
                 <input type="password" id="pw-current" autocomplete="current-password" required maxlength="128" />
               </label>
+              <button type="button" class="link forgot-inline" id="pw-forgot">Esqueci minha senha</button>
               <label class="field">
                 <span class="field-label">Senha nova</span>
                 <input type="password" id="pw-new" autocomplete="new-password" required minlength="8" maxlength="128" />
                 <span class="field-hint">Pelo menos 8 caracteres, com letras e números.</span>
               </label>
               <p class="form-error" id="password-error" role="alert"></p>
+              <p class="form-ok" id="password-ok" role="status"></p>
               <button type="submit" class="btn btn-primary">Trocar senha</button>
             </form>
           </article>
