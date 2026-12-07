@@ -146,6 +146,14 @@ service cloud.firestore {
         || (request.resource.data.get('sector', '') != 'Desenvolvedor' && resource.data.get('sector', '') != 'Desenvolvedor');
     }
 
+    // Setor "Tecnologia (TI)": dá acesso aos chamados, então só admin coloca ou tira alguém dele.
+    // (No cadastro a pessoa pode escolher TI, mas nasce Pendente: o admin vê o setor antes de liberar.)
+    function tiSectorOk() {
+      return level() >= 4
+        || request.resource.data.get('sector', '') == resource.data.get('sector', '')
+        || (request.resource.data.get('sector', '') != 'Tecnologia (TI)' && resource.data.get('sector', '') != 'Tecnologia (TI)');
+    }
+
     match /users/{uid} {
       allow read: if verified() && (request.auth.uid == uid || level() >= 4);
 
@@ -178,6 +186,7 @@ service cloud.firestore {
         && str(request.resource.data.name, 1, 80)
         && (!('sector' in request.resource.data) || str(request.resource.data.sector, 1, 40))
         && devSectorOk()
+        && tiSectorOk()
         && (
           (request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'updatedAt']))
@@ -407,8 +416,12 @@ service cloud.firestore {
     // ---------------- Chamados (suporte) ----------------
     // Quem atende os chamados. Hoje só o Dev; para incluir um time de TI no
     // futuro, basta acrescentar a condição aqui (e em SUPPORT no js/app.js).
+    // Quem atende os chamados: Dev, administradores e quem é da TI já liberado (nível 1 ou mais).
+    // Mantenha igual a isSupport() em js/app.js
     function isSupport() {
-      return isDev();
+      return isDev()
+        || level() >= 4
+        || (level() >= 1 && get(userPath(request.auth.uid)).data.get('sector', '') == 'Tecnologia (TI)');
     }
 
     function ticketPath(id) {

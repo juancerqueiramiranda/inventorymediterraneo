@@ -29,7 +29,7 @@ Funciona no navegador (computador e celular) e pode ser **instalado como program
 | Nível | Pode |
 |---|---|
 | **Desenvolvedor** | Só o e-mail em `DEV_EMAILS` (js/config.js) e `devEmails()` (firestore.rules). Tudo do administrador e o menu **Dev** |
-| **Administrador** | Tudo. Libera contas novas, muda níveis, desativa, reseta ou exclui contas e vê o Histórico |
+| **Administrador** | Tudo. Libera contas novas, muda níveis e setores, desativa, reseta ou exclui contas, vê o Histórico e atende os Chamados |
 | **Gestor** | Produtos, grupos e setores, contagem de estoque e exclusões |
 | **Operador** | Cadastra e edita produtos, registra entradas e saídas |
 | **Consulta** | Só visualiza o estoque e o histórico |

@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.4';
+export const APP_VERSION = '2026.12.07.5';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -24,7 +24,7 @@ if (window.top !== window.self) {
 
 export const ROLES = {
   dev: { label: 'Desenvolvedor', level: 5, desc: 'Ferramentas de desenvolvimento. Só o desenvolvedor do sistema.' },
-  admin: { label: 'Administrador', level: 4, desc: 'Pode tudo: libera pessoas, muda os níveis de acesso e vê o histórico.' },
+  admin: { label: 'Administrador', level: 4, desc: 'Pode tudo: libera pessoas, muda os níveis de acesso, vê o histórico e atende os chamados.' },
   gestor: { label: 'Gestor', level: 3, desc: 'Tudo do operador, mais grupos e setores, contagem de estoque, relatório do mês e exclusões.' },
   operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos, registra entradas, saídas e empréstimos.' },
   leitor: { label: 'Consulta', level: 1, desc: 'Só consulta o estoque, as movimentações e os empréstimos. Não altera nada.' },
@@ -36,8 +36,8 @@ const ROLE_CAN = {
   leitor: ['Ver o Painel, os produtos e quanto tem de cada um', 'Ver as movimentações e os empréstimos', 'Exportar planilhas'],
   operador: ['Tudo do nível Consulta', 'Cadastrar e editar produtos', 'Registrar entradas e saídas', 'Registrar empréstimos e devoluções'],
   gestor: ['Tudo do nível Operador', 'Criar e organizar grupos e setores', 'Fazer a contagem de estoque', 'Ver o relatório do mês', 'Excluir produtos'],
-  admin: ['Tudo do nível Gestor', 'Liberar pessoas novas e escolher o nível de cada uma', 'Desativar e reativar acessos', 'Ver o histórico de alterações'],
-  dev: ['Tudo do nível Administrador', 'Ferramentas Dev, erros e manutenção', 'Atender os chamados'],
+  admin: ['Tudo do nível Gestor', 'Liberar pessoas novas e escolher o nível de cada uma', 'Desativar, resetar e excluir contas', 'Mudar o setor das pessoas', 'Ver o histórico de alterações', 'Responder e resolver os chamados'],
+  dev: ['Tudo do nível Administrador', 'Ferramentas Dev, erros e manutenção'],
   pendente: []
 };
 
@@ -212,6 +212,8 @@ window.addEventListener('unhandledrejection', (e) => logError(e.reason?.code || 
 const isAdminEmail = (email) => ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
 // Setor exclusivo: só o Dev coloca alguém nele (as regras do servidor garantem)
 const DEV_SECTOR = 'Desenvolvedor';
+// Setor da TI: quem está nele (e já foi liberado) atende os chamados. Só admin coloca ou tira alguém.
+const TI_SECTOR = 'Tecnologia (TI)';
 const sectorOptions = () => Array.from($('#reg-sector').options).filter((o) => o.value).map((o) => o.value);
 
 const isDevEmail = (email) => DEV_EMAILS.map((e) => e.toLowerCase()).includes(String(email || '').toLowerCase());
@@ -509,7 +511,10 @@ function applyProfile(profile) {
     return;
   }
 
-  if (previousReal !== state.realLevel || !state.listeners.length) {
+  // Mudou o nível ou entrou/saiu da TI: refaz as leituras (a de chamados depende de ser suporte)
+  const wasSupport = state.supportOn;
+  state.supportOn = isSupport();
+  if (previousReal !== state.realLevel || wasSupport !== state.supportOn || !state.listeners.length) {
     stopDataListeners();
     startDataListeners();
   }
@@ -944,12 +949,20 @@ function renderShell() {
   const showDevOption = state.realLevel >= 5 || state.profile?.sector === DEV_SECTOR;
   if (showDevOption && !hasDevOption) profileSector.append(h('option', { value: DEV_SECTOR }, DEV_SECTOR));
   if (!showDevOption && hasDevOption) profileSector.querySelector(`option[value="${DEV_SECTOR}"]`).remove();
+  // TI só aparece para admin ou para quem já é da TI (aí fica travado: só o admin tira)
+  const hasTiOption = Array.from(profileSector.options).some((o) => o.value === TI_SECTOR);
+  const showTiOption = state.realLevel >= 4 || state.profile?.sector === TI_SECTOR;
+  if (showTiOption && !hasTiOption) profileSector.append(h('option', { value: TI_SECTOR }, TI_SECTOR));
+  if (!showTiOption && hasTiOption) profileSector.querySelector(`option[value="${TI_SECTOR}"]`).remove();
   profileSector.value = state.profile?.sector || '';
-  profileSector.disabled = state.profile?.sector === DEV_SECTOR && state.realLevel < 5;
+  profileSector.disabled = (state.profile?.sector === DEV_SECTOR && state.realLevel < 5)
+    || (state.profile?.sector === TI_SECTOR && state.realLevel < 4);
   const roleKey = isDevEmail(state.user?.email) ? 'dev' : isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
-  const can = ROLE_CAN[roleKey] || [];
+  const can = [...(ROLE_CAN[roleKey] || [])];
+  // Da TI (e liberado): atende os chamados mesmo sem ser admin
+  if (isSupport() && roleKey !== 'admin' && roleKey !== 'dev') can.push('Responder e resolver os chamados (setor TI)');
   clear($('#profile-role-can'), can.map((item) => h('li', {}, item)));
   $('#profile-role-box').classList.toggle('hidden', !can.length);
   $('#profile-role-more').textContent = roleKey === 'admin' || roleKey === 'dev'
@@ -2333,16 +2346,33 @@ async function deleteUser(u, alreadyReset) {
 
 function sectorCell(u) {
   const chip = (text) => (text === DEV_SECTOR ? h('span', { class: 'role-chip role-dev' }, text) : text);
-  if (state.realLevel < 5 || state.viewAs) return u.sector ? chip(u.sector) : h('span', { class: 'muted' }, '—');
-  const options = [...sectorOptions(), DEV_SECTOR];
+  // Quem é da TI e já foi liberado atende os chamados: o aviso deixa isso à vista para o admin
+  const tiHint = u.sector === TI_SECTOR && u.active && ROLES[u.role]?.level >= 1
+    ? h('span', { class: 'role-desc' }, 'Atende os chamados') : null;
+  const isDevOnly = state.realLevel < 5 && u.sector === DEV_SECTOR;
+  if (state.realLevel < 4 || state.viewAs || isDevOnly) return h('span', {}, u.sector ? chip(u.sector) : h('span', { class: 'muted' }, '—'), tiHint);
+  // Admin muda o setor de qualquer um (é assim que alguém entra ou sai da TI); o setor Desenvolvedor é só do Dev
+  const options = [...sectorOptions(), ...(state.realLevel >= 5 ? [DEV_SECTOR] : [])];
   if (u.sector && !options.includes(u.sector)) options.unshift(u.sector);
   const select = selectEl({ 'aria-label': `Setor de ${u.name}`, class: u.sector === DEV_SECTOR ? 'sector-dev' : '' },
     [...(u.sector ? [] : [{ value: '', label: '—' }]), ...options.map((v) => ({ value: v, label: v }))], u.sector || '');
-  select.addEventListener('change', () => {
+  select.addEventListener('change', async () => {
     if (!select.value) return;
+    const intoTi = select.value === TI_SECTOR && u.sector !== TI_SECTOR;
+    const outOfTi = u.sector === TI_SECTOR && select.value !== TI_SECTOR;
+    if (intoTi || outOfTi) {
+      const ok = await confirmDialog({
+        title: intoTi ? 'Colocar na TI' : 'Tirar da TI',
+        message: intoTi
+          ? `${u.name} vai poder ler, responder e resolver os chamados de todo mundo${u.role === 'pendente' ? ' assim que o acesso for liberado' : ''}.`
+          : `${u.name} deixa de ver os chamados das outras pessoas.`,
+        confirmLabel: intoTi ? 'Colocar na TI' : 'Tirar da TI'
+      });
+      if (!ok) { select.value = u.sector || ''; return; }
+    }
     changeUser(u, { sector: select.value }, `Setor de ${u.name}: ${u.sector || '—'} → ${select.value}`, null);
   });
-  return select;
+  return h('span', {}, select, tiHint);
 }
 
 async function changeUser(u, changes, detail, selectToRevert) {
@@ -2495,8 +2525,9 @@ async function onChangePassword(event) {
 // =====================================================================
 //  Chamados (suporte)
 // =====================================================================
-// Quem atende os chamados. Hoje só o Dev (igual a isSupport() no firestore.rules).
-const isSupport = () => state.realLevel >= 5;
+// Quem atende os chamados: Dev, administradores e quem é da TI já liberado.
+// Mantenha igual a isSupport() no firestore.rules.
+const isSupport = () => state.realLevel >= 4 || (state.realLevel >= 1 && state.profile?.sector === TI_SECTOR);
 const TICKET_TYPES = {
   conta: 'Problema com a conta', bug: 'Algo não funciona', duvida: 'Dúvida ou pedido', sugestao: 'Sugestão', outro: 'Outro'
 };
