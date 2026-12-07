@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.3';
+export const APP_VERSION = '2026.12.07.4';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -69,6 +69,7 @@ const state = {
   groups: [],
   movements: [],
   users: [],
+  resets: [],          // perfis resetados esperando a pessoa refazer o cadastro (só admin vê)
   audit: [],
   loans: [],
   tickets: [],
@@ -237,10 +238,22 @@ function suggestUsername(user) {
   return base.length >= 2 ? `${base}.cmed` : '';
 }
 
-async function usernameTaken(username) {
+// Ocupado = reservado por outra pessoa. A reserva da própria pessoa (fica depois de um reset) não conta.
+async function usernameTaken(username, uid) {
   const { F, db } = state.fb;
   const snap = await F.getDoc(F.doc(db, 'usernames', username));
-  return snap.exists();
+  return snap.exists() && snap.data().uid !== uid;
+}
+
+// Dados guardados quando um admin resetou o perfil desta pessoa (ou null)
+async function readResetData(uid) {
+  const { F, db } = state.fb;
+  try {
+    const snap = await F.getDoc(F.doc(db, 'resets', uid));
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
+  }
 }
 
 async function emailForUsername(username) {
@@ -311,7 +324,7 @@ async function handleAuth(user) {
   showView('boot');
   const hasProfile = await ensureProfile(user);
   if (!hasProfile) {
-    showUsernameView(user);
+    showUsernameView(user, await readResetData(user.uid));
     return;
   }
   if (!hasPassword(user)) {
@@ -320,7 +333,9 @@ async function handleAuth(user) {
   }
   const { F, db } = state.fb;
   state.profileUnsub = F.onSnapshot(F.doc(db, 'users', user.uid), (snap) => {
-    applyProfile(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+    // Perfil apagado com a pessoa logada (reset ou exclusão): volta para o cadastro
+    if (!snap.exists()) { handleAuth(state.fb.auth.currentUser).catch((error) => showError(error)); return; }
+    applyProfile({ id: snap.id, ...snap.data() });
   }, (error) => showError(error));
   startIdleTimer();
 }
@@ -346,7 +361,9 @@ async function ensureProfile(user) {
 
 async function createProfile(user, name, username, sector) {
   const { F, db } = state.fb;
-  if (await usernameTaken(username)) throw Object.assign(new Error('taken'), { code: 'username-taken' });
+  const reserved = await F.getDoc(F.doc(db, 'usernames', username));
+  if (reserved.exists() && reserved.data().uid !== user.uid) throw Object.assign(new Error('taken'), { code: 'username-taken' });
+  const reset = await readResetData(user.uid);
   const batch = F.writeBatch(db);
   batch.set(F.doc(db, 'users', user.uid), {
     name: name.slice(0, 80),
@@ -358,7 +375,16 @@ async function createProfile(user, name, username, sector) {
     createdAt: F.serverTimestamp(),
     updatedAt: F.serverTimestamp()
   });
-  batch.set(F.doc(db, 'usernames', username), { uid: user.uid, email: user.email });
+  // Depois de um reset o nome continua reservado para a pessoa: só cria a reserva se não existir
+  if (!reserved.exists()) batch.set(F.doc(db, 'usernames', username), { uid: user.uid, email: user.email });
+  if (reset) {
+    // Trocou de usuário ao refazer o cadastro: solta o nome antigo
+    if (reset.username && reset.username !== username) {
+      const old = await F.getDoc(F.doc(db, 'usernames', reset.username));
+      if (old.exists() && old.data().uid === user.uid) batch.delete(F.doc(db, 'usernames', reset.username));
+    }
+    batch.delete(F.doc(db, 'resets', user.uid));
+  }
   await batch.commit();
   clearPending(user.uid);
 }
@@ -395,12 +421,15 @@ async function onCreatePassword(event) {
   });
 }
 
-function showUsernameView(user) {
+function showUsernameView(user, reset = null) {
   const pending = readPending(user.uid);
-  $('#un-name').value = pending?.name || user.displayName || '';
-  $('#un-user').value = pending?.username || suggestUsername(user);
+  $('#un-name').value = pending?.name || reset?.name || user.displayName || '';
+  $('#un-user').value = pending?.username || reset?.username || suggestUsername(user);
   $('#un-email').value = user.email;
-  $('#un-sector').value = pending?.sector || '';
+  const sector = pending?.sector || reset?.sector || '';
+  $('#un-sector').value = sectorOptions().includes(sector) ? sector : '';
+  // Depois de um reset os dados já vêm preenchidos: a pessoa só confere e conclui
+  $('#un-reset-note').classList.toggle('hidden', !reset);
   const needsPassword = !hasPassword(user);
   $('#un-pass-block').classList.toggle('hidden', !needsPassword);
   $('#un-password').value = '';
@@ -431,7 +460,7 @@ async function onChooseUsername(event) {
   }
   await busy(event.submitter, async () => {
     try {
-      if (await usernameTaken(username)) { errorEl.textContent = `O usuário ${username} já está em uso. Escolha outro.`; return; }
+      if (await usernameTaken(username, user.uid)) { errorEl.textContent = `O usuário ${username} já está em uso. Escolha outro.`; return; }
       // Primeiro o perfil, com o token renovado: ligar a senha antes mudava a conta
       // no meio do caminho e o banco recusava o cadastro.
       await user.getIdToken(true);
@@ -835,6 +864,10 @@ function startDataListeners() {
     (error) => { if (error?.code !== 'permission-denied') reportError(error, 'leitura de chamados'); state.ticketsBlocked = true; renderTickets(); }));
   if (state.realLevel >= 4) {
     listen(F.query(F.collection(db, 'users'), F.orderBy('createdAt', 'desc')), 'users', () => { renderUsers(); renderPendingBadge(); });
+    state.listeners.push(F.onSnapshot(F.collection(db, 'resets'), (snap) => {
+      state.resets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderUsers();
+    }, (error) => { if (error?.code !== 'permission-denied') reportError(error, 'leitura de perfis resetados'); }));
     listen(F.query(F.collection(db, 'audit'), F.orderBy('at', 'desc'), F.limit(300)), 'audit', renderAudit);
   }
   if (state.realLevel >= 5) {
@@ -850,7 +883,7 @@ function stopDataListeners() {
     state.dayUnsub[key] = null;
     state.day[key] = null;
   }
-  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], audit: [], errors: [], loans: [], tickets: [], quick: null });
+  Object.assign(state, { products: [], categories: [], groups: [], movements: [], users: [], resets: [], audit: [], errors: [], loans: [], tickets: [], quick: null });
   state.report = { month: null, items: null, loading: false, key: '' };
 }
 
@@ -2132,7 +2165,9 @@ function renderUsers() {
   if (state.level < 4) return;
   renderRolesLegend();
   const sorted = [...state.users].sort((a, b) => (a.role === 'pendente' ? -1 : 0) - (b.role === 'pendente' ? -1 : 0));
-  if (!sorted.length) {
+  // Resetados que ainda não refizeram o cadastro (se já refizeram, o perfil novo aparece no lugar)
+  const resets = state.resets.filter((r) => !state.users.some((u) => u.id === r.id));
+  if (!sorted.length && !resets.length) {
     clear($('#user-rows'), h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'Ninguém cadastrado ainda.')));
     return;
   }
@@ -2159,6 +2194,13 @@ function renderUsers() {
         if (ok) changeUser(u, { active: !u.active }, `${u.name}: acesso ${u.active ? 'desativado' : 'reativado'}`);
       }
     }, u.active ? 'Desativar' : 'Reativar');
+    // Setor Desenvolvedor: só o Dev reseta ou exclui (as regras do servidor garantem)
+    const canRemove = !locked && (state.realLevel >= 5 || u.sector !== DEV_SECTOR);
+    const menu = canRemove ? h('details', { class: 'more' },
+      h('summary', { class: 'btn btn-sm btn-ghost', 'aria-label': `Mais ações para ${u.name}` }, 'Mais'),
+      h('div', { class: 'more-menu', role: 'menu' },
+        h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; confirmResetUser(u); } }, 'Resetar perfil'),
+        h('button', { type: 'button', role: 'menuitem', class: 'danger', onclick: () => { menu.open = false; confirmDeleteUser(u); } }, 'Excluir conta'))) : null;
 
     return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
       h('td', { class: 'card-title' }, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
@@ -2167,9 +2209,126 @@ function renderUsers() {
         u.role === 'pendente' && u.active
           ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar')
           : roleDesc),
-      h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn)),
+      h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn, menu)),
       h('td', { class: 'nowrap muted', 'data-label': 'Desde' }, fmtDate(u.createdAt)));
-  }));
+  }).concat(resets.map(resetRow)));
+}
+
+// Linha de quem foi resetado e ainda não entrou para refazer o cadastro
+function resetRow(r) {
+  const person = { id: r.id, name: r.name || r.email, username: r.username, email: r.email, sector: r.sector };
+  const canRemove = state.realLevel >= 5 || r.sector !== DEV_SECTOR;
+  const menu = canRemove ? h('details', { class: 'more' },
+    h('summary', { class: 'btn btn-sm btn-ghost', 'aria-label': `Mais ações para ${person.name}` }, 'Mais'),
+    h('div', { class: 'more-menu', role: 'menu' },
+      h('button', { type: 'button', role: 'menuitem', class: 'danger', onclick: () => { menu.open = false; confirmDeleteUser(person, true); } }, 'Excluir conta'))) : null;
+  return h('tr', { class: 'row-reset' },
+    h('td', { class: 'card-title' }, h('strong', { class: 'cell-title' }, person.name), h('span', { class: 'cell-sub' }, [r.username, r.email].filter(Boolean).join(' · '))),
+    h('td', { 'data-label': 'Setor' }, r.sector || h('span', { class: 'muted' }, '—')),
+    h('td', { 'data-label': 'Nível' }, h('span', { class: 'role-chip role-reset' }, 'Resetado'),
+      h('span', { class: 'hint-inline' }, `Esperando a pessoa entrar e confirmar os dados${r.previousRole && ROLES[r.previousRole] ? `. Antes era ${ROLES[r.previousRole].label}` : ''}.`)),
+    h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: 'status off' }, 'Resetado'), ' ', menu)),
+    h('td', { class: 'nowrap muted', 'data-label': 'Desde' }, fmtDate(r.at)));
+}
+
+// ---------- Resetar perfil e excluir conta ----------
+// Confirmação do mesmo jeito do reset do sistema: só libera o botão depois de digitar a palavra.
+function typedConfirm({ title, intro, items, word, confirmLabel, run }) {
+  const typed = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: word, 'aria-label': `Digite ${word} para confirmar` });
+  const go = h('button', { type: 'button', class: 'btn btn-danger', disabled: true }, confirmLabel);
+  const progress = h('p', { class: 'muted small', 'aria-live': 'polite' });
+  typed.addEventListener('input', () => { go.disabled = typed.value.trim().toUpperCase() !== word; });
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    typed.disabled = true;
+    progress.textContent = 'Aplicando…';
+    try {
+      await run();
+      closeModal();
+    } catch (error) {
+      progress.textContent = '';
+      typed.disabled = false;
+      go.disabled = false;
+      reportError(error);
+    }
+  });
+  openModal({
+    title,
+    body: h('div', { class: 'stack-form' },
+      h('p', {}, intro),
+      h('ul', { class: 'confirm-list' }, items.map((text) => h('li', {}, text))),
+      field(`Digite ${word} para confirmar`, typed),
+      progress),
+    actions: [h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'), go]
+  });
+}
+
+const personLabel = (u) => (u.username ? `${u.name} (${u.username})` : u.name);
+
+function confirmResetUser(u) {
+  typedConfirm({
+    title: 'Resetar perfil',
+    intro: h('span', {}, 'O perfil de ', h('strong', {}, personLabel(u)), ' vai ser apagado e refeito do zero.'),
+    items: [
+      'O login continua valendo. Na próxima vez que entrar, a pessoa encontra nome, usuário e setor já preenchidos e só confirma.',
+      `O nível volta para Pendente${u.role !== 'pendente' && ROLES[u.role] ? ` (hoje é ${ROLES[u.role].label})` : ''}: depois do novo cadastro, alguém precisa liberar o acesso de novo.`,
+      'Movimentações, empréstimos e histórico feitos por ela continuam como estão.'
+    ],
+    word: 'RESETAR',
+    confirmLabel: 'Resetar perfil',
+    run: () => resetUser(u)
+  });
+}
+
+function confirmDeleteUser(u, alreadyReset = false) {
+  typedConfirm({
+    title: 'Excluir conta',
+    intro: h('span', {}, 'A conta de ', h('strong', {}, personLabel(u)), ' vai ser excluída de vez.'),
+    items: [
+      `O perfil é apagado${u.username ? ` e o usuário ${u.username} fica livre para outra pessoa usar` : ''}.`,
+      'Diferente do reset, nada fica guardado: se tentar entrar de novo, a pessoa cai num cadastro em branco, como alguém novo, e precisa ser liberada outra vez.',
+      'Movimentações, empréstimos e histórico feitos por ela continuam como estão.',
+      'Não dá para desfazer.'
+    ],
+    word: 'EXCLUIR',
+    confirmLabel: 'Excluir conta',
+    run: () => deleteUser(u, alreadyReset)
+  });
+}
+
+async function resetUser(u) {
+  const { F, db } = state.fb;
+  const batch = F.writeBatch(db);
+  // Os dados ficam guardados para preencher o cadastro; o nome nome.cmed continua reservado para a pessoa
+  batch.set(F.doc(db, 'resets', u.id), {
+    name: String(u.name || '').slice(0, 80),
+    username: String(u.username || '').slice(0, 30),
+    sector: String(u.sector || '').slice(0, 40),
+    email: u.email,
+    previousRole: String(u.role || '').slice(0, 20),
+    by: state.user.uid,
+    byName: myName().slice(0, 80),
+    at: F.serverTimestamp()
+  });
+  batch.delete(F.doc(db, 'users', u.id));
+  batch.set(F.doc(F.collection(db, 'audit')), auditEntry('Perfil resetado', personLabel(u)));
+  await batch.commit();
+  toast(`Perfil de ${u.name} resetado.`, 'success');
+}
+
+async function deleteUser(u, alreadyReset) {
+  const { F, db } = state.fb;
+  const batch = F.writeBatch(db);
+  if (u.username) {
+    // Só solta o nome se ele ainda for desta pessoa
+    const reserved = await F.getDoc(F.doc(db, 'usernames', u.username));
+    if (reserved.exists() && reserved.data().uid === u.id) batch.delete(F.doc(db, 'usernames', u.username));
+  }
+  if (!alreadyReset) batch.delete(F.doc(db, 'users', u.id));
+  batch.delete(F.doc(db, 'resets', u.id));
+  batch.set(F.doc(F.collection(db, 'audit')), auditEntry('Conta excluída', personLabel(u)));
+  await batch.commit();
+  toast(`Conta de ${u.name} excluída.`, 'success');
 }
 
 function sectorCell(u) {

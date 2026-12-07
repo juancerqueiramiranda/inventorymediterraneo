@@ -393,10 +393,17 @@ export function createDev(ctx) {
 
   async function makeBackup({ silent = false } = {}) {
     const { F, db } = state.fb;
-    const names = ['products', 'categories', 'groups', 'movements', 'loans', 'users', 'audit', 'errors', 'config'];
+    const names = ['products', 'categories', 'groups', 'movements', 'loans', 'users', 'resets', 'audit', 'errors', 'config'];
     const out = { sistema: 'Inventário Mediterrâneo', versao: ctx.APP_VERSION, geradoEm: new Date().toISOString(), colecoes: {} };
     for (const name of names) {
-      const snap = await F.getDocs(F.collection(db, name));
+      let snap;
+      try {
+        snap = await F.getDocs(F.collection(db, name));
+      } catch (error) {
+        // Coleção nova cujas regras ainda não foram publicadas: o backup segue sem ela
+        if (error?.code === 'permission-denied' && name === 'resets') continue;
+        throw error;
+      }
       out.colecoes[name] = snap.docs.map((d) => ({ id: d.id, ...plain(d.data()) }));
     }
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
@@ -404,7 +411,7 @@ export function createDev(ctx) {
     const a = h('a', { href: url, download: `backup-inventario-${new Date().toISOString().slice(0, 10)}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const NAMES = { products: 'produtos', categories: 'grupos', groups: 'setores', movements: 'movimentações', loans: 'empréstimos', users: 'usuários', audit: 'registros de histórico', errors: 'erros', config: 'configuração' };
+    const NAMES = { products: 'produtos', categories: 'grupos', groups: 'setores', movements: 'movimentações', loans: 'empréstimos', users: 'usuários', resets: 'perfis resetados', audit: 'registros de histórico', errors: 'erros', config: 'configuração' };
     const counts = Object.entries(out.colecoes).map(([k, v]) => `${v.length} ${NAMES[k] || k}`).join(', ');
     toast(`Backup baixado (${counts}).`, 'success');
     if (!silent) ctx.logAudit('Backup baixado', counts);
@@ -515,7 +522,16 @@ export function createDev(ctx) {
           }
           await F.deleteDoc(F.doc(db, 'users', d.id));
         }
-        done.push(`${others.length} contas`);
+        // Perfis resetados que ainda não refizeram o cadastro: solta o nome e apaga os dados guardados
+        const resets = await F.getDocs(F.collection(db, 'resets')).catch(() => ({ docs: [], size: 0 }));
+        for (const d of resets.docs.filter((r) => r.id !== me)) {
+          const username = d.data().username;
+          if (username) {
+            try { await F.deleteDoc(F.doc(db, 'usernames', username)); } catch { /* nome já liberado */ }
+          }
+          await F.deleteDoc(F.doc(db, 'resets', d.id));
+        }
+        done.push(`${others.length + resets.size} contas`);
       }
     }
     // Primeiro registro do histórico novo (a não ser que o Dev tenha escolhido não registrar)

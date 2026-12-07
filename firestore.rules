@@ -81,6 +81,20 @@ service cloud.firestore {
       return /databases/$(database)/documents/usernames/$(name);
     }
 
+    // Contas que ninguém reseta nem exclui pelo painel: admin principal e Dev
+    function protectedEmail(email) {
+      return email is string && (email.lower() in adminEmails() || email.lower() in devEmails());
+    }
+
+    // Admin (ou Dev) pode resetar ou excluir a conta de outra pessoa.
+    // Nunca a própria, nunca as protegidas, e quem está no setor Desenvolvedor só o Dev mexe.
+    function canRemoveAccount(uid, email) {
+      return level() >= 4
+        && uid != request.auth.uid
+        && !protectedEmail(email)
+        && (isDev() || !exists(userPath(uid)) || get(userPath(uid)).data.get('sector', '') != 'Desenvolvedor');
+    }
+
     // Cada documento é um nome reservado: o id é o usuário, o conteúdo diz de quem é.
     // A leitura avulsa é pública porque o login converte nome.cmed no e-mail antes de entrar.
     // Listar todos os usuários é proibido.
@@ -96,8 +110,32 @@ service cloud.firestore {
         && !exists(userPath(request.auth.uid))
         && getAfter(userPath(request.auth.uid)).data.username == name;
       allow update: if false;
-      // Só o Dev, para limpar contas de teste (nunca a própria)
-      allow delete: if isDev() && resource.data.uid != request.auth.uid;
+      // Dev (limpar contas de teste) ou admin (excluir conta), nunca a própria.
+      // A própria pessoa também pode soltar o nome antigo quando, depois de um reset,
+      // refaz o cadastro escolhendo outro usuário (nesse momento ela ainda não tem perfil).
+      allow delete: if (isDev() && resource.data.uid != request.auth.uid)
+        || canRemoveAccount(resource.data.uid, resource.data.get('email', ''))
+        || (verified() && resource.data.uid == request.auth.uid && !exists(userPath(request.auth.uid)));
+    }
+
+    // ---------------- Perfis resetados ----------------
+    // Quando um admin reseta alguém, o perfil é apagado e os dados básicos ficam aqui
+    // para preencher o cadastro na próxima vez que a pessoa entrar. O id é o uid dela.
+    match /resets/{uid} {
+      allow read: if verified() && (request.auth.uid == uid || level() >= 4);
+      allow create, update: if canRemoveAccount(uid, request.resource.data.email)
+        && exists(userPath(uid))
+        && get(userPath(uid)).data.email == request.resource.data.email
+        && request.resource.data.keys().hasOnly(['name', 'username', 'sector', 'email', 'previousRole', 'by', 'byName', 'at'])
+        && str(request.resource.data.name, 0, 80)
+        && str(request.resource.data.username, 0, 30)
+        && str(request.resource.data.sector, 0, 40)
+        && str(request.resource.data.previousRole, 0, 20)
+        && str(request.resource.data.byName, 0, 80)
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+      // Some quando a pessoa conclui o cadastro de novo, ou quando o admin exclui a conta
+      allow delete: if verified() && (request.auth.uid == uid || level() >= 4);
     }
 
     // ---------------- Usuários ----------------
@@ -150,8 +188,9 @@ service cloud.firestore {
             && request.resource.data.active is bool)
         );
 
-      // Contas são desativadas; só o Dev pode apagar o perfil (reset do sistema), nunca o próprio
-      allow delete: if isDev() && uid != request.auth.uid;
+      // Apagar o perfil: Dev (reset do sistema) ou admin (resetar/excluir conta), nunca o próprio
+      allow delete: if (isDev() && uid != request.auth.uid)
+        || canRemoveAccount(uid, resource.data.get('email', ''));
     }
 
     // ---------------- Categorias e grupos ----------------
