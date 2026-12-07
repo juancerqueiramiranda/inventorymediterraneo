@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.11';
+export const APP_VERSION = '2026.12.07.12';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -151,14 +151,27 @@ async function retryOpen(event) {
   });
 }
 
+// Nome da tela na aba do navegador, ex.: "Produtos · Inventário Mediterrâneo"
+const VIEW_TITLES = {
+  verify: 'Confirmar e-mail', username: 'Escolher usuário', password: 'Criar senha', maintenance: 'Em manutenção',
+  error: 'Erro', pending: 'Aguardando liberação', setup: 'Configuração'
+};
+const PANEL_TITLES = { login: 'Entrar', register: 'Criar conta', forgot: 'Recuperar senha' };
+function setTitle(name) {
+  document.title = name ? `${name} · Inventário Mediterrâneo` : 'Inventário · Colégio Mediterrâneo';
+}
+
 function showView(name) {
   for (const view of $$('.view')) view.classList.toggle('hidden', view.id !== `view-${name}`);
   document.body.dataset.view = name;
   if (name === 'auth') {
     const visible = $$('.auth-panel').find((el) => !el.classList.contains('hidden'));
-    setHash(PANEL_HASH[visible?.id.replace('panel-', '')] || 'entrar');
+    const panel = visible?.id.replace('panel-', '') || 'login';
+    setHash(PANEL_HASH[panel] || 'entrar');
+    setTitle(PANEL_TITLES[panel] || 'Entrar');
   } else if (VIEW_HASH[name]) {
     setHash(VIEW_HASH[name]);
+    setTitle(VIEW_TITLES[name]);
   }
   if (name === 'boot') watchBoot(); else clearTimeout(bootTimer);
 }
@@ -1241,6 +1254,7 @@ function showSection(section) {
   const changed = previous !== section && !$('#view-app').classList.contains('hidden');
   state.section = section;
   document.body.dataset.section = section;
+  setTitle(SECTION_NAMES[section] || (section === 'chamados' ? 'Chamados' : ''));
   if (section === 'dev') dev.render();
   for (const sec of $$('.section')) sec.classList.toggle('hidden', sec.id !== `sec-${section}`);
   for (const btn of $$('.nav-item')) {
@@ -2203,14 +2217,48 @@ function renderMovements() {
     clear($('#movement-rows'), h('tr', {}, h('td', { colspan: 7, class: 'empty' }, msg)));
     return;
   }
-  clear($('#movement-rows'), list.map((m) => h('tr', {},
-    h('td', { class: 'nowrap', 'data-label': 'Quando' }, fmtDateTime(m.at)),
+  // Agrupa por dia: um título ("Hoje", "Ontem", "Sexta-feira, 4 de dezembro") antes de cada dia
+  const rows = [];
+  let lastDay = '';
+  const perDay = new Map();
+  for (const m of list) { const k = dayKey(m.at); perDay.set(k, (perDay.get(k) || 0) + 1); }
+  for (const m of list) {
+    const k = dayKey(m.at);
+    if (k !== lastDay) {
+      lastDay = k;
+      const n = perDay.get(k);
+      rows.push(h('tr', { class: 'day-row' }, h('th', { colspan: 7, scope: 'colgroup' },
+        h('span', { class: 'day-name' }, dayTitle(m.at)),
+        h('span', { class: 'day-count' }, `${fmtNum(n)} ${n === 1 ? 'movimentação' : 'movimentações'}`))));
+    }
+    rows.push(movementRow(m));
+  }
+  clear($('#movement-rows'), rows);
+}
+
+const dayKey = (value) => { const d = toDate(value); return d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : ''; };
+function dayTitle(value) {
+  const d = toDate(value);
+  if (!d) return 'Sem data';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const that = new Date(d); that.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - that) / 86400000);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Ontem';
+  const text = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+const fmtTime = (value) => { const d = toDate(value); return d ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+
+function movementRow(m) {
+  return h('tr', {},
+    h('td', { class: 'nowrap', 'data-label': 'Hora' }, fmtTime(m.at)),
     h('td', { class: 'card-title' }, h('span', { class: 'card-title-text' }, m.productName), h('span', { class: 'show-cards' }, moveBadge(m))),
     h('td', { 'data-label': 'Tipo' }, h('span', { class: `type-tag ${m.type}` }, MOVE_LABEL[m.type] || m.type)),
     h('td', { class: 'num hide-cards', 'data-label': 'Qtd.' }, moveBadge(m)),
     h('td', { class: 'num nowrap muted', 'data-label': 'Estoque' }, h('span', {}, `${fmtNum(m.before)} → `, h('strong', {}, fmtNum(m.after)))),
     h('td', { 'data-label': 'Quem' }, m.byName),
-    h('td', { class: 'muted', 'data-label': 'Observação' }, m.note || '—'))));
+    h('td', { class: 'muted', 'data-label': 'Observação' }, m.note || '—'));
 }
 
 // =====================================================================
@@ -2725,7 +2773,8 @@ const TICKET_TYPES = {
 const TICKET_STATUS = { aberto: 'Aberto', andamento: 'Em andamento', resolvido: 'Resolvido' };
 const SECTION_NAMES = {
   painel: 'Painel', produtos: 'Produtos', movimentos: 'Movimentações', emprestimos: 'Empréstimos', relatorio: 'Relatório do mês',
-  cadastros: 'Grupos e setores', usuarios: 'Usuários', historico: 'Histórico', perfil: 'Minha conta', dev: 'Dev'
+  cadastros: 'Grupos e setores', usuarios: 'Usuários', historico: 'Histórico', perfil: 'Minha conta', dev: 'Dev',
+  chamados: 'Chamados'
 };
 const unreadFor = (t) => (isSupport() && t.by !== state.user?.uid ? t.unreadForSupport : t.unreadForUser);
 
@@ -3032,7 +3081,7 @@ function showAuthPanel(panel) {
   for (const el of $$('.auth-panel')) el.classList.toggle('hidden', el.id !== `panel-${panel}`);
   for (const el of $$('.form-error, .form-ok', $('#view-auth'))) el.textContent = '';
   const first = $(`#panel-${panel} input`);
-  if (document.body.dataset.view === 'auth') setHash(PANEL_HASH[panel]);
+  if (document.body.dataset.view === 'auth') { setHash(PANEL_HASH[panel]); setTitle(PANEL_TITLES[panel]); }
   if (first && document.body.dataset.view === 'auth') first.focus();
 }
 

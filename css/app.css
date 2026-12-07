@@ -1278,7 +1278,7 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
 .exp-badge.faded { opacity: 0.55; }
 .table td > .exp-badge { display: block; }
 .list .exp-badge { margin-top: 0; white-space: nowrap; }
-.expiry-toggle { margin-top: 0.25rem; }
+.expiry-toggle { margin: 0.35rem 0 0.7rem; }
 .expiry-box {
   display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; padding: 0.9rem; margin-top: -0.25rem;
   border: 1px dashed var(--field-border); border-radius: var(--r-md); background: var(--mist);
@@ -1425,7 +1425,7 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .check input[type="checkbox"]:hover:not(:disabled) { border-color: var(--aegean); }
 .btn-google:hover:not(:disabled) { border-color: var(--aegean); }
 .date-btn[aria-expanded="true"] { border-color: var(--aegean); }
-.forgot-inline { align-self: flex-start; margin-top: -0.4rem; font-size: 0.88rem; }
+.forgot-inline { align-self: flex-end; margin: -0.35rem 0 0.35rem; font-size: 0.88rem; }
 .forgot-inline:disabled { color: var(--ink-2); cursor: default; text-decoration: none; }
 
 /* =====================================================================
@@ -1492,3 +1492,50 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
   --goo-r: 7px; --goo-edge: #887345; --goo-fill: #3c536a;
 }
 .theme-options.has-goo button[aria-checked="true"] { background: transparent; box-shadow: none; }
+
+/* =====================================================================
+   Ajustes visuais (revisão de 07/12)
+   ===================================================================== */
+
+/* Baixar o App na barra lateral: uma linha só, ocupando menos espaço */
+.app-download-dark { padding: 0.45rem 0.65rem; gap: 0.6rem; }
+.app-download-dark img { width: 24px; height: 24px; border-radius: 6px; }
+.app-download-dark .app-download-text > span { display: none; }
+.app-download-dark .app-download-text strong { font-size: 0.9rem; }
+.app-download-dark .app-download-arrow { width: 18px; height: 18px; }
+
+/* Validade no cadastro: respiro antes de "Observações" */
+.expiry-box { margin-bottom: 0.35rem; }
+
+/* Lista de produtos no computador: botões discretos, coloridos só na linha do mouse */
+@media (hover: hover) and (min-width: 721px) {
+  .table-products .row-actions .btn-in,
+  .table-products .row-actions .btn-out {
+    background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line);
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .table-products .row-actions .btn-out:disabled { box-shadow: none; opacity: 0.45; }
+  .table-products tbody tr:hover .row-actions .btn-in:not(:disabled),
+  .table-products tbody tr:focus-within .row-actions .btn-in:not(:disabled) { background: var(--sea-soft); color: #1f6b52; box-shadow: none; }
+  .table-products tbody tr:hover .row-actions .btn-out:not(:disabled),
+  .table-products tbody tr:focus-within .row-actions .btn-out:not(:disabled) { background: var(--coral-soft); color: #a8352e; box-shadow: none; }
+  :root[data-theme="dark"] .table-products tbody tr:hover .row-actions .btn-in:not(:disabled),
+  :root[data-theme="dark"] .table-products tbody tr:focus-within .row-actions .btn-in:not(:disabled) { color: #6fd3a8; }
+  :root[data-theme="dark"] .table-products tbody tr:hover .row-actions .btn-out:not(:disabled),
+  :root[data-theme="dark"] .table-products tbody tr:focus-within .row-actions .btn-out:not(:disabled) { color: #f39a92; }
+}
+
+/* Movimentações agrupadas por dia */
+.table .day-row th {
+  position: sticky; top: 0; z-index: 1;
+  padding: 0.6rem 1rem 0.45rem; text-align: left; background: var(--mist);
+  border-bottom: 1px solid var(--line); font-size: 0.85rem; font-weight: 700; color: var(--ink);
+  text-transform: none; letter-spacing: 0;
+}
+.table .day-row:not(:first-child) th { border-top: 1px solid var(--line); }
+.day-count { margin-left: 0.6rem; font-weight: 500; color: var(--ink-2); }
+@media (max-width: 720px) {
+  .table-cards .day-row { display: block; margin: 0.9rem 0 0.4rem; padding: 0; background: none; border: 0; }
+  .table-cards .day-row:first-child { margin-top: 0; }
+  .table-cards .day-row th { display: flex; justify-content: space-between; align-items: baseline; position: static; padding: 0 0.15rem; background: none; border: 0; font-size: 0.95rem; }
+}
