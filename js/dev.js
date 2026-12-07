@@ -77,7 +77,13 @@ export function createDev(ctx) {
       'Tela': `${window.innerWidth} × ${window.innerHeight}`,
       'Produtos carregados': fmtNum(state.products.length),
       'Movimentações carregadas': fmtNum(state.movements.length),
-      'Modo manutenção': state.config?.maintenance ? 'Ligado' : 'Desligado'
+      'Modo manutenção': state.config?.maintenance ? 'Ligado' : 'Desligado',
+      'Animações': (() => {
+        const a = window.inventarioAnimacao;
+        if (!a) return '—';
+        const choice = { auto: 'Auto', sempre: 'Sempre', nunca: 'Nunca' }[a.get()] || a.get();
+        return `${a.on() ? 'Ligadas' : 'Desligadas'} (escolha: ${choice}; o aparelho ${a.systemReduces() ? 'pede menos movimento' : 'não pede menos movimento'})`;
+      })()
     };
 
     // Sessão (token do Firebase)

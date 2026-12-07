@@ -372,6 +372,21 @@
             </button>
           </div>
         </div>
+        <div class="theme-switch">
+          <span class="theme-switch-label" id="motion-label">Animações</span>
+          <div class="theme-options" role="radiogroup" aria-labelledby="motion-label">
+            <button type="button" role="radio" aria-checked="true" data-motion-option="auto" title="Segue o aparelho">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M10 3.5v13a6.5 6.5 0 0 0 0-13z" class="fill" /></svg>Auto
+            </button>
+            <button type="button" role="radio" aria-checked="false" data-motion-option="sempre" title="Liga mesmo se o aparelho pedir menos movimento">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2.5 0 3-6 7-6s4.5 6 7 6" /><circle cx="10" cy="7" r="1.6" class="fill" /></svg>Sempre
+            </button>
+            <button type="button" role="radio" aria-checked="false" data-motion-option="nunca" title="Sem animação nenhuma">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h13" /></svg>Nunca
+            </button>
+          </div>
+          <p class="motion-hint hidden" id="motion-hint">Seu aparelho está pedindo menos movimento, então as animações estão desligadas. Escolha "Sempre" para ver.</p>
+        </div>
         <button type="button" class="btn btn-quiet" data-signout>Sair</button>
       </div>
     </aside>

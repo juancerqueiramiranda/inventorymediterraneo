@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.8';
+export const APP_VERSION = '2026.12.07.9';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1033,7 +1033,8 @@ function setMenu(open) {
   syncHighlights();
 }
 
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Respeita a escolha em "Animações" (Auto segue o aparelho; Sempre e Nunca passam por cima)
+const prefersReducedMotion = () => (window.inventarioAnimacao ? !window.inventarioAnimacao.on() : window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // Barra de baixo (celular) e menu lateral (computador e programa) andam juntos
 function syncHighlights() {
@@ -3021,6 +3022,17 @@ function bindStaticUi() {
     const current = window.inventarioTema?.get() || 'auto';
     for (const btn of $$('[data-theme-option]')) btn.setAttribute('aria-checked', String(btn.dataset.themeOption === current));
   };
+  const syncMotionButtons = () => {
+    const current = window.inventarioAnimacao?.get() || 'auto';
+    for (const btn of $$('[data-motion-option]')) btn.setAttribute('aria-checked', String(btn.dataset.motionOption === current));
+    // No Auto, avisa quando o aparelho está desligando as animações
+    const hint = $('#motion-hint');
+    if (hint) hint.classList.toggle('hidden', !(current === 'auto' && window.inventarioAnimacao?.systemReduces()));
+  };
+  syncMotionButtons();
+  for (const btn of $$('[data-motion-option]')) {
+    btn.addEventListener('click', () => { window.inventarioAnimacao?.set(btn.dataset.motionOption); syncMotionButtons(); });
+  }
   for (const btn of $$('[data-theme-option]')) {
     btn.addEventListener('click', () => { window.inventarioTema?.set(btn.dataset.themeOption); syncThemeButtons(); });
   }
