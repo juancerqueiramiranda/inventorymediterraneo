@@ -893,11 +893,11 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    background: rgba(14, 42, 71, 0.97); border-top: 1px solid rgba(255,255,255,0.08);
+    background: #0e2a47; border-top: 1px solid rgba(255,255,255,0.08);
     box-shadow: 0 -6px 20px rgba(14, 42, 71, 0.16);
   }
   @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    .tabbar { background: rgba(14, 42, 71, 0.9); -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px); }
+    .tabbar { background: #0e2a47; }
   }
   .tabbar .tab-item {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -916,14 +916,11 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .tabbar .tab-item svg { transition: stroke 0.3s cubic-bezier(0.32, 0.72, 0, 1), transform 0.2s ease; }
   .tabbar .tab-item.on svg { stroke: var(--sun); animation: tab-pop 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
   .tabbar .tab-item:active svg { transform: scale(0.9); }
-  /* A pílula se estica no caminho e se acomoda no fim (o movimento é feito no JS) */
+  /* A pílula-gota (peças montadas no JS). Cores sólidas, já misturadas com o azul da barra,
+     para as peças se sobreporem sem marcar emendas. */
   .tab-pill {
-    position: absolute; top: 6px; left: 0; z-index: 0; pointer-events: none;
-    height: calc(var(--tabbar-h) - 12px); width: 0; border-radius: 16px;
-    background: linear-gradient(180deg, rgba(224, 164, 58, 0.24), rgba(224, 164, 58, 0.1));
-    box-shadow: inset 0 0 0 1px rgba(224, 164, 58, 0.26), 0 0 18px -4px rgba(224, 164, 58, 0.35);
-    opacity: 0; transform: translate3d(0, 0, 0); will-change: transform;
-    transition: transform 0.34s cubic-bezier(0.32, 0.72, 0, 1), width 0.34s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
+    position: absolute; top: 6px; left: 0; z-index: 0; height: calc(var(--tabbar-h) - 12px); width: 100%;
+    --goo-r: 16px; --goo-edge: #545243; --goo-fill: linear-gradient(180deg, #404744, #233646);
   }
   .tab-pill.show { opacity: 1; }
   @keyframes tab-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
@@ -1122,7 +1119,8 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; white-space: nowrap;
   transition: background-color 0.15s, color 0.15s;
 }
-.theme-options button:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+@media (hover: hover) { .theme-options button:hover { color: #fff; background: rgba(255, 255, 255, 0.06); } }
+.theme-options.has-goo button:hover { background: transparent; }
 .theme-options button[aria-checked="true"] { background: rgba(255, 255, 255, 0.14); color: #fff; box-shadow: inset 0 0 0 1px rgba(224, 164, 58, 0.55); }
 .theme-options svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .theme-options svg .fill { fill: currentColor; stroke: none; }
@@ -1474,7 +1472,25 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 @keyframes section-fade { from { opacity: 0; } }
 
 /* Pílulas: sem transição na primeira vez (aparecem já no lugar) e para quem pediu menos movimento */
-.tab-pill.no-anim, .nav-pill.no-anim { transition: none !important; }
+.nav-pill.no-anim { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .tab-pill, .nav-pill { transition: opacity 0.2s ease !important; }
+  .nav-pill { transition: opacity 0.2s ease !important; }
 }
+
+/* ---------- Pílula-gota (barra de baixo e seletor de tema) ---------- */
+.goo { pointer-events: none; opacity: 0; transition: opacity 0.2s ease; }
+.goo.show { opacity: 1; }
+.goo i { position: absolute; top: 0; left: 0; display: block; transform-origin: 0 0; will-change: transform; backface-visibility: hidden; }
+.goo .goo-edge { height: 100%; background: var(--goo-edge); }
+.goo .goo-fill { height: calc(100% - 2px); background: var(--goo-fill); }
+.goo .goo-cap.goo-edge { border-radius: var(--goo-r); }
+.goo .goo-cap.goo-fill { border-radius: calc(var(--goo-r) - 1px); }
+.goo .goo-bridge { width: 1px; }
+/* Seletor de tema: mesmas cores do botão marcado, já misturadas com o fundo da barra lateral */
+.theme-options { position: relative; }
+.theme-options button { position: relative; z-index: 1; }
+.goo-theme {
+  position: absolute; top: 3px; bottom: 3px; left: 0; width: 100%; z-index: 0;
+  --goo-r: 7px; --goo-edge: #887345; --goo-fill: #3c536a;
+}
+.theme-options.has-goo button[aria-checked="true"] { background: transparent; box-shadow: none; }
