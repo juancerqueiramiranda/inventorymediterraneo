@@ -656,6 +656,20 @@
           <button type="button" class="chip" data-ticket="resolvido" aria-pressed="false">Resolvidos</button>
           <button type="button" class="chip" data-ticket="" aria-pressed="false">Todos</button>
         </div>
+        <div class="toolbar ticket-toolbar">
+          <div class="date-filter" data-date-filter="ticket">
+            <button type="button" class="btn btn-sm btn-ghost day-step" data-step="-1" aria-label="Dia anterior" title="Dia anterior">‹</button>
+            <input type="hidden" id="ticket-date" />
+            <button type="button" class="date-btn" aria-haspopup="dialog" aria-expanded="false">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5"/><path d="M3 8.5h14M7 2.8v3.4M13 2.8v3.4"/></svg>
+              <span class="date-btn-label">Escolher data</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-ghost day-step" data-step="1" aria-label="Próximo dia" title="Próximo dia">›</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-today>Hoje</button>
+            <button type="button" class="btn btn-sm btn-ghost hidden" data-clear>Todas as datas</button>
+          </div>
+        </div>
+        <p class="muted small" id="ticket-info" aria-live="polite"></p>
         <ul class="ticket-list" id="ticket-list"></ul>
       </section>
 
