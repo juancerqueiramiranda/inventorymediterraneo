@@ -379,6 +379,13 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 .status.on { color: var(--sea); }
 .status.off { color: var(--coral); }
 
+/* Coluna Situação (Usuários): a situação em cima, os botões lado a lado embaixo, todos do mesmo tamanho */
+.status-group { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; }
+.status-group .status { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.status-group .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.status-actions { display: flex; align-items: center; gap: 0.4rem; flex-wrap: nowrap; }
+.status-actions > .btn, .status-actions .more summary { min-width: 5.9rem; justify-content: center; }
+
 .role-chip { display: inline-block; font-size: 0.78rem; font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 4px; background: var(--aegean-soft); color: var(--aegean-dark); }
 .role-admin { background: var(--deep); color: #fff; }
 .role-gestor { background: #dbe9f7; color: var(--deep); }
@@ -1037,7 +1044,7 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .table-cards td:has(.hint-inline) { flex-wrap: wrap; }
   .table-cards td .role-desc { flex-basis: 100%; text-align: right; max-width: none; margin-top: 0.15rem; }
   .table-cards td:has(.role-desc) { flex-wrap: wrap; }
-  .table-cards .status-group { display: inline-flex; align-items: center; gap: 0.6rem; }
+  .table-cards .status-group { align-items: flex-end; }
   .table-cards tr.row-pending { background: #fff8ea; border-color: #f0d49b; }
   .table-cards tr.row-pending td { background: transparent; }
   .table-cards tr.row-reset { background: #fffaf0; border-color: #f0d49b; }

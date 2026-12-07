@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.5';
+export const APP_VERSION = '2026.12.07.6';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -2222,7 +2222,7 @@ function renderUsers() {
         u.role === 'pendente' && u.active
           ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar')
           : roleDesc),
-      h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn, menu)),
+      h('td', { 'data-label': 'Situação' }, h('div', { class: 'status-group' }, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), h('div', { class: 'status-actions' }, statusBtn, menu))),
       h('td', { class: 'nowrap muted', 'data-label': 'Desde' }, fmtDate(u.createdAt)));
   }).concat(resets.map(resetRow)));
 }
@@ -2240,7 +2240,7 @@ function resetRow(r) {
     h('td', { 'data-label': 'Setor' }, r.sector || h('span', { class: 'muted' }, '—')),
     h('td', { 'data-label': 'Nível' }, h('span', { class: 'role-chip role-reset' }, 'Resetado'),
       h('span', { class: 'hint-inline' }, `Esperando a pessoa entrar e confirmar os dados${r.previousRole && ROLES[r.previousRole] ? `. Antes era ${ROLES[r.previousRole].label}` : ''}.`)),
-    h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: 'status off' }, 'Resetado'), ' ', menu)),
+    h('td', { 'data-label': 'Situação' }, h('div', { class: 'status-group' }, h('span', { class: 'status off' }, 'Resetado'), menu ? h('div', { class: 'status-actions' }, menu) : null)),
     h('td', { class: 'nowrap muted', 'data-label': 'Desde' }, fmtDate(r.at)));
 }
 
