@@ -765,6 +765,17 @@ select[aria-expanded="true"] { border-color: var(--aegean); background-color: #f
 .reset-list { margin: 0 0 0.75rem; padding-left: 1.2rem; }
 .reset-list li { margin-bottom: 0.2rem; font-weight: 600; }
 
+/* ---------- Resetar perfil / excluir conta (aba Usuários) ---------- */
+.confirm-list { margin: 0 0 0.9rem; padding-left: 1.2rem; display: grid; gap: 0.35rem; line-height: 1.45; }
+.role-reset { background: #fff1d6; color: #6b4708; }
+.row-reset td { background: #fffaf0; }
+.reset-note {
+  margin: -0.75rem 0 1.25rem; padding: 0.7rem 0.9rem; border-radius: 8px;
+  background: #fff1d6; color: #6b4708; border: 1px solid #f0d49b; font-size: 0.9rem; line-height: 1.45;
+}
+:root[data-theme="dark"] .role-reset, :root[data-theme="dark"] .reset-note { background: #2a2213; color: #f3d79b; border-color: #5a4720; }
+:root[data-theme="dark"] .row-reset td { background: #221d12; }
+
 /* Setor exclusivo Desenvolvedor */
 .table select.sector-dev { background-color: #f1ecff; border-color: #cbbcf5; color: #3b2a75; font-weight: 600; }
 
@@ -1029,6 +1040,8 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .table-cards .status-group { display: inline-flex; align-items: center; gap: 0.6rem; }
   .table-cards tr.row-pending { background: #fff8ea; border-color: #f0d49b; }
   .table-cards tr.row-pending td { background: transparent; }
+  .table-cards tr.row-reset { background: #fffaf0; border-color: #f0d49b; }
+  .table-cards tr.row-reset td { background: transparent; }
   .table-cards tr.row-off { opacity: 0.65; }
   .table-cards tr.row-off td { opacity: 1; }
   .table-cards tr.clickable:hover td { background: transparent; }
@@ -1190,6 +1203,7 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
 
 /* Celular */
 :root[data-theme="dark"] .table-cards tr.row-pending { background: #2a2213; border-color: #5a4720; }
+:root[data-theme="dark"] .table-cards tr.row-reset { background: #221d12; border-color: #5a4720; }
 @media (max-width: 860px) {
   :root[data-theme="dark"] .sidebar { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 18px rgba(0, 0, 0, 0.35); }
 }

@@ -22,7 +22,8 @@ O site é público (qualquer pessoa pode ver o código no GitHub), então **nada
 - Cada operação confere o nível da pessoa no banco: Consulta (1), Operador (2), Gestor (3), Administrador (4).
 - Ninguém consegue se promover: a pessoa só pode mudar o próprio nome.
 - Conta desativada perde o acesso na hora, mesmo com a página aberta.
-- Contas não são apagadas, só desativadas (o histórico continua apontando para quem fez).
+- O dia a dia é desativar, não apagar. Quando precisa, o admin pode **resetar o perfil** (apaga o perfil, mas guarda nome, usuário e setor para a pessoa só confirmar no próximo login, voltando como Pendente) ou **excluir a conta** (apaga o perfil e solta o nome.cmed, sem guardar nada). Os dois pedem que se digite RESETAR ou EXCLUIR, nunca valem para a própria conta, para o admin principal nem para o Dev, e quem está no setor Desenvolvedor só o Dev mexe.
+- Movimentações, empréstimos e o Histórico continuam apontando para quem fez, mesmo depois de um reset ou exclusão.
 
 ### Nível Dev
 - Definido pelo e-mail nas regras do servidor (`devEmails()`), não por um campo que alguém possa editar. Não aparece na lista de níveis e ninguém consegue atribuí-lo.
