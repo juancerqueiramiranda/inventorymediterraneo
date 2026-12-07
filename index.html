@@ -570,6 +570,8 @@
         <header class="section-head">
           <h1>Usuários</h1>
         </header>
+        <p class="muted section-intro">Cada pessoa só vê e faz o que o nível dela permite. Escolha o nível na coluna "Nível de acesso".</p>
+        <dl class="roles-legend" id="roles-legend" aria-label="O que cada nível pode fazer"></dl>
         <div class="table-wrap">
           <table class="table table-cards">
             <thead>
@@ -694,7 +696,14 @@
                 <span class="field-label">E-mail</span>
                 <input type="email" id="profile-email" disabled />
               </label>
-              <p class="muted small">Nível de acesso: <strong id="profile-role"></strong></p>
+              <div class="role-box">
+                <p class="muted small">Nível de acesso: <strong id="profile-role"></strong></p>
+                <div id="profile-role-box">
+                  <p class="small role-box-title">Com esse nível, você pode:</p>
+                  <ul class="role-can small" id="profile-role-can"></ul>
+                  <p class="muted small" id="profile-role-more"></p>
+                </div>
+              </div>
               <button type="submit" class="btn btn-primary">Salvar dados</button>
             </form>
           </article>

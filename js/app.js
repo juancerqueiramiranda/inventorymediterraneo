@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.06.2';
+export const APP_VERSION = '2026.12.07.1';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -24,11 +24,21 @@ if (window.top !== window.self) {
 
 export const ROLES = {
   dev: { label: 'Desenvolvedor', level: 5, desc: 'Ferramentas de desenvolvimento. Só o desenvolvedor do sistema.' },
-  admin: { label: 'Administrador', level: 4, desc: 'Tudo, inclusive liberar pessoas, mudar níveis de acesso e ver o histórico.' },
-  gestor: { label: 'Gestor', level: 3, desc: 'Produtos, grupos e setores, ajustes de contagem e exclusões.' },
-  operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos e registra entradas e saídas.' },
-  leitor: { label: 'Consulta', level: 1, desc: 'Só visualiza o estoque e o histórico.' },
-  pendente: { label: 'Aguardando liberação', level: 0, desc: 'Conta nova. Não vê nada até ser liberada.' }
+  admin: { label: 'Administrador', level: 4, desc: 'Pode tudo: libera pessoas, muda os níveis de acesso e vê o histórico.' },
+  gestor: { label: 'Gestor', level: 3, desc: 'Tudo do operador, mais grupos e setores, contagem de estoque, relatório do mês e exclusões.' },
+  operador: { label: 'Operador', level: 2, desc: 'Cadastra e edita produtos, registra entradas, saídas e empréstimos.' },
+  leitor: { label: 'Consulta', level: 1, desc: 'Só consulta o estoque, as movimentações e os empréstimos. Não altera nada.' },
+  pendente: { label: 'Aguardando liberação', level: 0, desc: 'Conta nova. Não vê nada até um administrador liberar.' }
+};
+
+// O que cada nível pode fazer, do jeito que aparece em "Minha conta"
+const ROLE_CAN = {
+  leitor: ['Ver o Painel, os produtos e quanto tem de cada um', 'Ver as movimentações e os empréstimos', 'Exportar planilhas'],
+  operador: ['Tudo do nível Consulta', 'Cadastrar e editar produtos', 'Registrar entradas e saídas', 'Registrar empréstimos e devoluções'],
+  gestor: ['Tudo do nível Operador', 'Criar e organizar grupos e setores', 'Fazer a contagem de estoque', 'Ver o relatório do mês', 'Excluir produtos'],
+  admin: ['Tudo do nível Gestor', 'Liberar pessoas novas e escolher o nível de cada uma', 'Desativar e reativar acessos', 'Ver o histórico de alterações'],
+  dev: ['Tudo do nível Administrador', 'Ferramentas Dev, erros e manutenção', 'Atender os chamados'],
+  pendente: []
 };
 
 // Endereço (o que vem depois do # na barra) de cada tela fora do sistema
@@ -894,6 +904,11 @@ function renderShell() {
   const roleKey = isDevEmail(state.user?.email) ? 'dev' : isAdminEmail(state.user?.email) ? 'admin' : state.profile?.role;
   $('#who-role').textContent = ROLES[roleKey]?.label || '';
   $('#profile-role').textContent = ROLES[roleKey]?.label || '';
+  const can = ROLE_CAN[roleKey] || [];
+  clear($('#profile-role-can'), can.map((item) => h('li', {}, item)));
+  $('#profile-role-box').classList.toggle('hidden', !can.length);
+  $('#profile-role-more').textContent = roleKey === 'admin' || roleKey === 'dev'
+    ? '' : 'Precisa fazer algo que não está aqui? Peça a um administrador para mudar o seu nível.';
   // Desenvolvedor aparece em roxo, como tudo que é do Dev
   $('#who-role').classList.toggle('role-dev', roleKey === 'dev');
   $('#profile-role').classList.toggle('role-dev', roleKey === 'dev');
@@ -2066,8 +2081,17 @@ function renderPendingBadge() {
     h('span', { class: 'notice-go' }, 'Ver pessoas'));
 }
 
+function renderRolesLegend() {
+  const legend = $('#roles-legend');
+  if (!legend || legend.childElementCount) return;
+  clear(legend, ['leitor', 'operador', 'gestor', 'admin'].map((key) => h('div', {},
+    h('dt', {}, h('span', { class: `role-chip role-${key}` }, ROLES[key].label)),
+    h('dd', {}, ROLES[key].desc))));
+}
+
 function renderUsers() {
   if (state.level < 4) return;
+  renderRolesLegend();
   const sorted = [...state.users].sort((a, b) => (a.role === 'pendente' ? -1 : 0) - (b.role === 'pendente' ? -1 : 0));
   if (!sorted.length) {
     clear($('#user-rows'), h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'Ninguém cadastrado ainda.')));
@@ -2082,6 +2106,8 @@ function renderUsers() {
         Object.entries(ROLES).filter(([value]) => value !== 'dev').map(([value, r]) => ({ value, label: r.label })), u.role);
     if (roleSelect.tagName !== 'SELECT') roleSelect.options = [];
     for (const option of roleSelect.options || []) option.title = ROLES[option.value]?.desc || '';
+    const roleDesc = h('span', { class: 'role-desc' }, ROLES[isDevEmail(u.email) ? 'dev' : u.role]?.desc || '');
+    roleSelect.addEventListener('change', () => { roleDesc.textContent = ROLES[roleSelect.value]?.desc || ''; });
     roleSelect.addEventListener('change', () => changeUser(u, { role: roleSelect.value }, `Nível de ${u.name}: ${ROLES[u.role]?.label} → ${ROLES[roleSelect.value].label}`, roleSelect));
     const statusBtn = h('button', {
       type: 'button', class: `btn btn-sm ${u.active ? 'btn-ghost' : 'btn-primary'}`, disabled: locked,
@@ -2098,7 +2124,10 @@ function renderUsers() {
     return h('tr', { class: u.role === 'pendente' && u.active ? 'row-pending' : u.active ? '' : 'row-off' },
       h('td', { class: 'card-title' }, h('strong', { class: 'cell-title' }, u.name, isMe ? ' (você)' : ''), h('span', { class: 'cell-sub' }, [u.username, u.email].filter(Boolean).join(' · '))),
       h('td', { 'data-label': 'Setor' }, sectorCell(u)),
-      h('td', { 'data-label': 'Nível' }, roleSelect, u.role === 'pendente' && u.active ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar') : null),
+      h('td', { 'data-label': 'Nível' }, roleSelect,
+        u.role === 'pendente' && u.active
+          ? h('span', { class: 'hint-inline' }, 'Escolha um nível para liberar')
+          : roleDesc),
       h('td', { 'data-label': 'Situação' }, h('span', { class: 'status-group' }, h('span', { class: `status ${u.active ? 'on' : 'off'}` }, u.active ? 'Ativo' : 'Desativado'), ' ', statusBtn)),
       h('td', { class: 'nowrap muted', 'data-label': 'Desde' }, fmtDate(u.createdAt)));
   }));

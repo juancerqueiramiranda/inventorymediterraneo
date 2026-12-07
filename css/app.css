@@ -388,6 +388,11 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 .roles-legend div { display: flex; flex-direction: column; gap: 0.3rem; }
 .roles-legend dt { margin: 0; }
 .roles-legend dd { margin: 0; font-size: 0.86rem; color: var(--ink-2); }
+.role-desc { display: block; font-size: 0.78rem; color: var(--ink-2); margin-top: 0.3rem; max-width: 26ch; line-height: 1.35; }
+.role-box { background: var(--aegean-soft); border-radius: 8px; padding: 0.75rem 0.9rem; margin: 0.25rem 0 1rem; }
+.role-box p { margin: 0; }
+.role-box-title { margin-top: 0.6rem !important; font-weight: 600; }
+.role-can { margin: 0.35rem 0 0.5rem; padding-left: 1.1rem; display: grid; gap: 0.2rem; }
 
 .inline-form { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
 .stack-form { display: flex; flex-direction: column; }
@@ -1004,6 +1009,8 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .table-cards select, .table select { min-width: 0; width: auto; max-width: 62%; }
   .table-cards td .hint-inline { flex-basis: 100%; text-align: right; margin-top: 0; }
   .table-cards td:has(.hint-inline) { flex-wrap: wrap; }
+  .table-cards td .role-desc { flex-basis: 100%; text-align: right; max-width: none; margin-top: 0.15rem; }
+  .table-cards td:has(.role-desc) { flex-wrap: wrap; }
   .table-cards .status-group { display: inline-flex; align-items: center; gap: 0.6rem; }
   .table-cards tr.row-pending { background: #fff8ea; border-color: #f0d49b; }
   .table-cards tr.row-pending td { background: transparent; }
