@@ -81,7 +81,7 @@ export function initModal() {
   });
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'Confirmar', danger = false }) {
+export function confirmDialog({ title, message, confirmLabel = 'Confirmar', cancelLabel = 'Cancelar', danger = false }) {
   return new Promise((resolve) => {
     let answered = false;
     const finish = (value) => {
@@ -94,7 +94,7 @@ export function confirmDialog({ title, message, confirmLabel = 'Confirmar', dang
       title,
       body: h('p', { class: 'confirm-text' }, message),
       actions: [
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => finish(false) }, 'Cancelar'),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => finish(false) }, cancelLabel),
         h('button', { type: 'button', class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`, onclick: () => finish(true) }, confirmLabel)
       ],
       onClose: () => finish(false)

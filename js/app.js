@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.12';
+export const APP_VERSION = '2026.12.07.13';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1048,6 +1048,16 @@ function setMenu(open) {
 }
 
 
+// Opções (computador): nome, baixar o app e tema ficam num quadro que abre
+// pelo botão "Opções", no pé do menu lateral
+function setAccount(open) {
+  const foot = $('#sidebar-foot'); const btn = $('#who-btn');
+  if (!foot || !btn) return;
+  foot.classList.toggle('pop-open', open);
+  btn.setAttribute('aria-expanded', String(open));
+  if (open) requestAnimationFrame(syncThemeGoo);
+}
+
 // Barra de baixo (celular) e menu lateral (computador e programa) andam juntos
 function syncHighlights() {
   syncTabbar();
@@ -1248,6 +1258,7 @@ function syncThemeGoo() {
 }
 
 function showSection(section) {
+  setAccount(false);
   if (section === 'chamados' && state.section && state.section !== 'chamados') state.prevSection = state.section;
   if (!canSee(section)) section = 'painel';
   const previous = state.section;
@@ -3105,7 +3116,16 @@ function bindStaticUi() {
   $('#verify-resend').addEventListener('click', onResendVerification);
   $('#verify-check').addEventListener('click', (e) => busy(e.currentTarget, () => state.verifyCheck?.(true)));
   for (const btn of $$('[data-panel]')) btn.addEventListener('click', () => showAuthPanel(btn.dataset.panel));
-  for (const btn of $$('[data-signout]')) btn.addEventListener('click', () => signOutNow());
+  // Dentro do sistema, Sair pede confirmação (nas telas de espera/bloqueio sai direto)
+  for (const btn of $$('[data-signout]')) btn.addEventListener('click', async () => {
+    if (btn.closest('#view-app')) {
+      setAccount(false);
+      const ok = await confirmDialog({ title: 'Sair do sistema', message: 'Você quer sair mesmo?', confirmLabel: 'Sair', cancelLabel: 'Voltar', danger: true });
+      if (!ok) return;
+      setMenu(false);
+    }
+    signOutNow();
+  });
   for (const btn of $$('.pass-toggle')) {
     btn.addEventListener('click', () => {
       const input = document.getElementById(btn.dataset.target);
@@ -3157,6 +3177,13 @@ function bindStaticUi() {
   for (const btn of $$('[data-theme-option]')) {
     btn.addEventListener('click', () => { window.inventarioTema?.set(btn.dataset.themeOption); syncThemeButtons(); });
   }
+  $('#who-btn').addEventListener('click', () => setAccount(!$('#sidebar-foot').classList.contains('pop-open')));
+  document.addEventListener('click', (e) => {
+    if ($('#sidebar-foot').classList.contains('pop-open') && !e.target.closest('#sidebar-foot, #who-btn')) setAccount(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#sidebar-foot').classList.contains('pop-open')) { setAccount(false); $('#who-btn').focus(); }
+  });
   syncThemeButtons();
   window.addEventListener('hashchange', () => {
     const target = location.hash.slice(1);
