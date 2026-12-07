@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.1';
+export const APP_VERSION = '2026.12.07.2';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -968,8 +968,35 @@ function setMenu(open) {
   document.body.classList.toggle('menu-open', open);
   $('#menu-toggle').setAttribute('aria-expanded', String(open));
   $('#tab-menu').setAttribute('aria-expanded', String(open));
-  $('#tab-menu').classList.toggle('active', open);
   $('#tab-menu span:not(.tab-dot)').textContent = open ? 'Fechar' : 'Menu';
+  syncTabbar();
+}
+
+// Barra de baixo: só UMA aba marcada. Com o menu aberto, é o "Fechar";
+// numa tela que não tem atalho (Empréstimos, Relatório...), é o "Menu".
+function syncTabbar() {
+  const bar = $('#tabbar');
+  const pill = $('#tab-pill');
+  if (!bar || !pill) return;
+  const open = $('#sidebar').classList.contains('open');
+  const target = open ? $('#tab-menu')
+    : $(`#tabbar .tab-item[data-section="${state.section}"]:not(.hidden)`) || $('#tab-menu');
+  for (const tab of $$('#tabbar .tab-item')) {
+    const on = tab === target;
+    if (on && !tab.classList.contains('on')) {
+      // reinicia a animação do ícone
+      tab.classList.remove('on'); void tab.offsetWidth;
+    }
+    tab.classList.toggle('on', on);
+  }
+  const barBox = bar.getBoundingClientRect();
+  const box = target.getBoundingClientRect();
+  if (!barBox.width || !box.width) return; // barra escondida (computador)
+  const inset = 8;
+  pill.style.width = `${box.width - inset * 2}px`;
+  pill.style.transform = `translateX(${box.left - barBox.left + inset}px)`;
+  pill.classList.add('show');
+  if (!pill.classList.contains('ready')) requestAnimationFrame(() => pill.classList.add('ready'));
 }
 
 function showSection(section) {
@@ -2663,6 +2690,7 @@ function bindStaticUi() {
     if (event.key === 'Escape' && $('#sidebar').classList.contains('open') && !$('#modal').open) setMenu(false);
   });
   window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setMenu(false); });
+  window.addEventListener('resize', () => syncTabbar());
   // Bolinha no "Menu" da barra de baixo quando há pessoas aguardando ou erros novos
   const syncMenuBadge = () => {
     const any = ['#pending-badge', '#dev-badge', '#loans-badge', '#tickets-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
