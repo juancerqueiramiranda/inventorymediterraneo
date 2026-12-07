@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.8';
+export const APP_VERSION = '2026.12.07.9';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1033,7 +1033,6 @@ function setMenu(open) {
   syncHighlights();
 }
 
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Barra de baixo (celular) e menu lateral (computador e programa) andam juntos
 function syncHighlights() {
@@ -1042,37 +1041,19 @@ function syncHighlights() {
 }
 
 // Onde a pílula está agora, mesmo no meio de uma animação
-function pillNow(pill, axis) {
-  const m = new DOMMatrixReadOnly(getComputedStyle(pill).transform);
-  const r = pill.getBoundingClientRect();
-  return axis === 'x' ? { pos: m.m41, size: r.width } : { pos: m.m42, size: r.height };
-}
-
-// Leva o destaque ("pílula") até o item marcado. No caminho ela se estica como uma gota:
-// a frente chega primeiro, a traseira vem atrás, e no fim ela se acomoda com um leve balanço.
-// Se a pessoa trocar de novo no meio, ela sai de onde está, sem pular.
+// Leva o destaque ("pílula") até o item marcado.
+// O movimento é uma transição de CSS só no deslocamento (transform), que o navegador
+// faz na placa de vídeo: fica liso até em celular simples. Se a pessoa trocar de novo
+// no meio do caminho, a pílula muda de rumo de onde está, sem pular.
 function glidePill(pill, to, axis) {
   const sizeProp = axis === 'x' ? 'width' : 'height';
-  const move = (pos) => (axis === 'x' ? `translateX(${pos}px)` : `translateY(${pos}px)`);
-  const frame = (f) => ({ transform: move(f.pos), [sizeProp]: `${Math.max(f.size, 0)}px` });
-  const moving = pill._anim && pill._anim.playState === 'running';
-  const from = moving ? pillNow(pill, axis) : pill._at;
-  pill._anim?.cancel();
+  const first = !pill._at;
   pill._at = to;
-  pill.style.transform = move(to.pos);
-  pill.style[sizeProp] = `${to.size}px`;
+  if (first) pill.classList.add('no-anim'); // primeira vez: aparece já no lugar
+  pill.style.transform = axis === 'x' ? `translate3d(${to.pos}px, 0, 0)` : `translate3d(0, ${to.pos}px, 0)`;
+  pill.style[sizeProp] = `${Math.max(to.size, 0)}px`;
+  if (first) { void pill.offsetWidth; pill.classList.remove('no-anim'); }
   pill.classList.add('show');
-  if (!from || prefersReducedMotion() || (Math.abs(from.pos - to.pos) < 1 && Math.abs(from.size - to.size) < 1)) return;
-  const travel = Math.abs(to.pos - from.pos);
-  const lag = travel * 0.3;
-  const mid = to.pos > from.pos
-    ? { pos: from.pos + lag, size: to.pos + to.size - (from.pos + lag) }
-    : { pos: to.pos, size: from.pos + from.size - lag - to.pos };
-  pill._anim = pill.animate([
-    { ...frame(from), easing: 'cubic-bezier(0.55, 0, 0.45, 1)' },
-    { ...frame(mid), offset: 0.42, easing: 'cubic-bezier(0.3, 1.22, 0.5, 1)' },
-    frame(to)
-  ], { duration: Math.round(Math.min(560, 360 + travel * 0.5)) });
 }
 
 // Menu lateral: a pílula desce ou sobe até a seção marcada
@@ -1084,7 +1065,6 @@ function syncNavPill() {
   if (!target || !target.offsetHeight || !nav.offsetHeight) {
     // menu escondido (celular com o menu fechado): na próxima vez a pílula só aparece no lugar
     pill.classList.remove('show');
-    pill._anim?.cancel();
     pill._at = null;
     return;
   }
@@ -1105,7 +1085,7 @@ function animateSectionIn(section, previous) {
   if (!el) return;
   const dir = Math.sign(SECTION_ORDER.indexOf(section) - SECTION_ORDER.indexOf(previous)) || 1;
   const phone = window.matchMedia('(max-width: 860px)').matches;
-  el.style.setProperty('--enter-x', phone ? `${dir * 22}px` : '0px');
+  el.style.setProperty('--enter-x', phone ? `${dir * 16}px` : '0px');
   el.style.setProperty('--enter-y', phone ? '0px' : `${dir * 12}px`);
   el.classList.remove('section-enter');
   void el.offsetWidth; // reinicia a animação
@@ -1137,7 +1117,7 @@ function syncTabbar() {
   }
   const barBox = bar.getBoundingClientRect();
   const box = target.getBoundingClientRect();
-  if (!barBox.width || !box.width) { pill._anim?.cancel(); pill._at = null; return; } // barra escondida (computador)
+  if (!barBox.width || !box.width) { pill._at = null; return; } // barra escondida (computador)
   const inset = 8;
   glidePill(pill, { pos: box.left - barBox.left + inset, size: box.width - inset * 2 }, 'x');
 }
