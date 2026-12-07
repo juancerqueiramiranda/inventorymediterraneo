@@ -1363,9 +1363,7 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
 #report-body .split { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 
 /* Exportar no Menu do celular */
-.menu-export { display: none; margin-bottom: 0.6rem; width: 100%; }
 @media (max-width: 860px) {
-  .menu-export:not(.hidden) { display: block; }
   #export-products, #export-movements, #export-audit, #export-loans, #export-report { display: none; }
   .chips { flex-wrap: nowrap; overflow-x: auto; margin-right: calc(-1rem - env(safe-area-inset-right)); padding-right: 1rem; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .chips::-webkit-scrollbar { display: none; }

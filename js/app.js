@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.10';
+export const APP_VERSION = '2026.12.07.11';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1250,7 +1250,6 @@ function showSection(section) {
   }
   setMenu(false);
   if (changed) animateSectionIn(section, previous);
-  $('#menu-export').classList.toggle('hidden', !EXPORTS[section]);
   if (section === 'relatorio') loadReport();
   if (location.hash !== `#${section}`) history.replaceState(null, '', `#${section}`);
 }
@@ -2992,14 +2991,6 @@ function exportProducts() {
   downloadCsv(`inventario-${new Date().toISOString().slice(0, 10)}.csv`, rows);
 }
 
-// Planilha de cada tela (no celular, o botão fica dentro do Menu)
-const EXPORTS = {
-  produtos: () => exportProducts(),
-  movimentos: () => exportMovements(),
-  historico: () => exportAudit(),
-  emprestimos: () => exportLoans(),
-  relatorio: () => exportReport()
-};
 
 function exportMovements() {
   const rows = [['Data e hora', 'Produto', 'Tipo', 'Quantidade', 'Antes', 'Depois', 'Responsável', 'Observação']];
@@ -3203,7 +3194,6 @@ function bindStaticUi() {
   $('#report-next').addEventListener('click', () => moveMonth(1));
   $('#export-report').addEventListener('click', exportReport);
   // Exportar pelo Menu (celular)
-  $('#menu-export').addEventListener('click', () => { const fn = EXPORTS[state.section]; setMenu(false); if (fn) fn(); });
   // No celular a busca não mostra o atalho de teclado "( / )"
   if (isMobileDevice()) for (const input of $$('[data-mobile-placeholder]')) input.placeholder = input.dataset.mobilePlaceholder;
   // Saiu do modo cartões (girou o celular, aumentou a janela): fecha a entrada/saída rápida
