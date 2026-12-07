@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.6';
+export const APP_VERSION = '2026.12.07.7';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -74,6 +74,7 @@ const state = {
   loans: [],
   tickets: [],
   ticketFilter: 'pendentes',
+  ticketDay: '',       // 'AAAA-MM-DD': mostra só os chamados abertos nesse dia
   prevSection: '',     // tela em que a pessoa estava antes de abrir Chamados
   stockFilter: '',     // atalho da busca: '', 'falta', 'baixo', 'cheio', 'validade'
   loanFilter: 'aberto',
@@ -2421,18 +2422,30 @@ function renderAudit() {
 function fmtDay(iso) { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
 function isoDay(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; }
 
-// Busca no servidor tudo o que aconteceu no dia escolhido (não só os 300 mais recentes) e acompanha ao vivo.
-function setDay(key, iso) {
-  const collectionName = key === 'audit' ? 'audit' : 'movements';
-  const render = key === 'audit' ? renderAudit : renderMovements;
-  const bar = $(`[data-date-filter="${key === 'audit' ? 'audit' : 'movement'}"]`);
-  if (state.dayUnsub[key]) state.dayUnsub[key]();
-  state.dayUnsub[key] = null;
+// Atualiza a barra de data (botão do calendário e "Todas as datas")
+function showDayOnBar(bar, iso) {
   bar.querySelector('input[type=hidden]').value = iso || '';
   const btn = bar.querySelector('.date-btn');
   btn.querySelector('.date-btn-label').textContent = iso ? fmtDay(iso) : 'Escolher data';
   btn.classList.toggle('has-value', Boolean(iso));
   bar.querySelector('[data-clear]').classList.toggle('hidden', !iso);
+}
+
+// Busca no servidor tudo o que aconteceu no dia escolhido (não só os 300 mais recentes) e acompanha ao vivo.
+function setDay(key, iso) {
+  // Chamados: todos já estão carregados, então o filtro do dia é feito aqui mesmo
+  if (key === 'tickets') {
+    state.ticketDay = iso || '';
+    showDayOnBar($('[data-date-filter="ticket"]'), iso);
+    renderTickets();
+    return;
+  }
+  const collectionName = key === 'audit' ? 'audit' : 'movements';
+  const render = key === 'audit' ? renderAudit : renderMovements;
+  const bar = $(`[data-date-filter="${key === 'audit' ? 'audit' : 'movement'}"]`);
+  if (state.dayUnsub[key]) state.dayUnsub[key]();
+  state.dayUnsub[key] = null;
+  showDayOnBar(bar, iso);
   if (!iso) {
     state.day[key] = null;
     render();
@@ -2563,12 +2576,19 @@ function renderTickets() {
     return;
   }
   $('#new-ticket').disabled = false;
-  const shown = state.tickets.filter((t) => !support || !state.ticketFilter
-    || (state.ticketFilter === 'pendentes' ? t.status !== 'resolvido' : t.status === state.ticketFilter));
+  const day = state.ticketDay;
+  const shown = state.tickets.filter((t) => (!support || !state.ticketFilter
+    || (state.ticketFilter === 'pendentes' ? t.status !== 'resolvido' : t.status === state.ticketFilter))
+    && (!day || (toDate(t.at) && isoDay(toDate(t.at)) === day)));
+  $('#ticket-info').textContent = day
+    ? `${fmtNum(shown.length)} ${shown.length === 1 ? 'chamado aberto' : 'chamados abertos'} em ${fmtDay(day)}${support && state.ticketFilter ? ` (${state.ticketFilter === 'pendentes' ? 'só os abertos' : 'só os resolvidos'})` : ''}.`
+    : '';
   if (!shown.length) {
-    clear(list, h('li', { class: 'empty' }, state.tickets.length
-      ? 'Nenhum chamado com esse filtro.'
-      : support ? 'Nenhum chamado ainda.' : 'Você ainda não abriu nenhum chamado.'));
+    clear(list, h('li', { class: 'empty' }, day
+      ? 'Nenhum chamado aberto neste dia.'
+      : state.tickets.length
+        ? 'Nenhum chamado com esse filtro.'
+        : support ? 'Nenhum chamado ainda.' : 'Você ainda não abriu nenhum chamado.'));
     return;
   }
   clear(list, shown.map((t) => h('li', {},
@@ -3010,6 +3030,7 @@ function bindStaticUi() {
   $('#audit-search').addEventListener('input', debounce(renderAudit, 120));
   bindDateFilter('movement', 'movements');
   bindDateFilter('audit', 'audit');
+  bindDateFilter('ticket', 'tickets');
   $('#form-category').addEventListener('submit', (e) => addTaxonomy(e, 'categories', $('#category-name'), 'grupo'));
   $('#form-group').addEventListener('submit', (e) => addTaxonomy(e, 'groups', $('#group-name'), 'setor'));
   $('#form-profile').addEventListener('submit', onSaveProfile);
