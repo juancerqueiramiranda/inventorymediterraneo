@@ -288,6 +288,30 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 }
 .nav-item:hover { background: rgba(255,255,255,0.06); color: #fff; }
 .nav-item.active { background: rgba(29, 111, 184, 0.35); color: #fff; font-weight: 600; border-left-color: var(--sun); }
+/* Pílula do menu lateral: desliza até a seção marcada, esticando no caminho (o JS faz o movimento) */
+#nav { position: relative; }
+.nav-pill {
+  position: absolute; top: 0; left: 0; right: 0; height: 0; z-index: 0; pointer-events: none;
+  border-radius: var(--r-sm); opacity: 0; transition: opacity 0.2s ease, background-color 0.3s ease;
+  background: linear-gradient(90deg, rgba(29, 111, 184, 0.5), rgba(29, 111, 184, 0.28));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 18px -10px rgba(0, 0, 0, 0.55);
+}
+.nav-pill::before {
+  content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--sun); box-shadow: 0 0 10px rgba(224, 164, 58, 0.55);
+}
+.nav-pill.show { opacity: 1; }
+.nav-pill.is-dev { background: linear-gradient(90deg, rgba(167, 139, 250, 0.32), rgba(167, 139, 250, 0.16)); }
+.nav-pill.is-dev::before { background: #a78bfa; box-shadow: 0 0 10px rgba(167, 139, 250, 0.55); }
+.nav-item { position: relative; z-index: 1; transition: color 0.25s ease, padding-left 0.35s cubic-bezier(0.3, 1.3, 0.5, 1), background-color 0.2s ease; }
+.nav-item:active { transform: scale(0.985); }
+/* Com a pílula na tela, o item marcado fica sem fundo próprio (quem pinta é a pílula) e o texto anda um pouco */
+.nav-pill.show ~ .nav-item.active { background: transparent; border-left-color: transparent; padding-left: 1rem; }
+
+/* Entrada de cada tela: de lado no celular, de cima/baixo no computador (variáveis definidas no JS) */
+.section-enter { animation: section-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes section-in { from { opacity: 0; transform: translate3d(var(--enter-x, 0px), var(--enter-y, 10px), 0); } }
+
 .nav-badge { background: var(--sun); color: var(--deep); font-size: 0.75rem; font-weight: 700; min-width: 22px; padding: 0 6px; border-radius: 11px; text-align: center; }
 
 .sidebar-foot { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 1rem; }
@@ -891,18 +915,20 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .tabbar .tab-item svg { transition: stroke 0.25s ease, transform 0.25s ease; }
   .tabbar .tab-item.on svg { stroke: var(--sun); animation: tab-pop 0.42s cubic-bezier(0.3, 1.5, 0.5, 1); }
   .tabbar .tab-item:active svg { transform: scale(0.88); }
+  /* A pílula se estica no caminho e se acomoda no fim (o movimento é feito no JS) */
   .tab-pill {
     position: absolute; top: 6px; left: 0; z-index: 0; pointer-events: none;
     height: calc(var(--tabbar-h) - 12px); width: 0; border-radius: 16px;
-    background: rgba(224, 164, 58, 0.16); box-shadow: inset 0 0 0 1px rgba(224, 164, 58, 0.22);
-    opacity: 0; transform: translateX(0);
+    background: linear-gradient(180deg, rgba(224, 164, 58, 0.24), rgba(224, 164, 58, 0.1));
+    box-shadow: inset 0 0 0 1px rgba(224, 164, 58, 0.26), 0 0 18px -4px rgba(224, 164, 58, 0.35);
+    opacity: 0; transform: translateX(0); transition: opacity 0.2s ease;
   }
-  .tab-pill.ready { transition: transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.38s cubic-bezier(0.3, 1.25, 0.5, 1), opacity 0.2s ease; }
   .tab-pill.show { opacity: 1; }
-  @keyframes tab-pop { 0% { transform: scale(0.8); } 60% { transform: scale(1.14); } 100% { transform: scale(1); } }
+  .tabbar .tab-item.on span { animation: tab-label 0.36s ease-out; }
+  @keyframes tab-pop { 0% { transform: scale(0.8) translateY(2px); } 55% { transform: scale(1.16) translateY(-2px); } 100% { transform: scale(1) translateY(0); } }
+  @keyframes tab-label { from { opacity: 0.4; transform: translateY(3px); } }
   @media (prefers-reduced-motion: reduce) {
-    .tab-pill.ready { transition: opacity 0.2s ease; }
-    .tabbar .tab-item.on svg { animation: none; }
+    .tabbar .tab-item.on svg, .tabbar .tab-item.on span { animation: none; }
   }
   .tab-dot { position: absolute; top: 9px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 2px var(--deep); }
 
@@ -1439,3 +1465,10 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .ticket-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root[data-theme="dark"] .ticket-status.st-aberto { background: #3a2e14; color: #e8b866; }
 :root[data-theme="dark"] .ticket-status.st-resolvido { background: #14322a; color: #6fd3a8; }
+
+/* Quem pede menos movimento no aparelho: nada desliza, as telas só aparecem com um fade curto */
+@media (prefers-reduced-motion: reduce) {
+  .section-enter { animation: section-fade 0.18s ease backwards; }
+  .nav-item, .nav-item:active { transition: color 0.2s ease; transform: none; }
+}
+@keyframes section-fade { from { opacity: 0; } }

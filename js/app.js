@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.7';
+export const APP_VERSION = '2026.12.07.8';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -942,6 +942,8 @@ function canSee(section) {
 
 function renderShell() {
   for (const el of $$('[data-min]')) el.classList.toggle('hidden', state.level < Number(el.dataset.min));
+  // Itens do menu podem ter aparecido ou sumido (mudou o nível): a pílula acompanha
+  requestAnimationFrame(() => syncHighlights());
   $('#who-name').textContent = myName();
   $('#who-user').textContent = state.profile?.username || '';
   $('#profile-user').value = state.profile?.username || '';
@@ -1028,7 +1030,92 @@ function setMenu(open) {
   $('#menu-toggle').setAttribute('aria-expanded', String(open));
   $('#tab-menu').setAttribute('aria-expanded', String(open));
   $('#tab-menu span:not(.tab-dot)').textContent = open ? 'Fechar' : 'Menu';
+  syncHighlights();
+}
+
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Barra de baixo (celular) e menu lateral (computador e programa) andam juntos
+function syncHighlights() {
   syncTabbar();
+  syncNavPill();
+}
+
+// Onde a pílula está agora, mesmo no meio de uma animação
+function pillNow(pill, axis) {
+  const m = new DOMMatrixReadOnly(getComputedStyle(pill).transform);
+  const r = pill.getBoundingClientRect();
+  return axis === 'x' ? { pos: m.m41, size: r.width } : { pos: m.m42, size: r.height };
+}
+
+// Leva o destaque ("pílula") até o item marcado. No caminho ela se estica como uma gota:
+// a frente chega primeiro, a traseira vem atrás, e no fim ela se acomoda com um leve balanço.
+// Se a pessoa trocar de novo no meio, ela sai de onde está, sem pular.
+function glidePill(pill, to, axis) {
+  const sizeProp = axis === 'x' ? 'width' : 'height';
+  const move = (pos) => (axis === 'x' ? `translateX(${pos}px)` : `translateY(${pos}px)`);
+  const frame = (f) => ({ transform: move(f.pos), [sizeProp]: `${Math.max(f.size, 0)}px` });
+  const moving = pill._anim && pill._anim.playState === 'running';
+  const from = moving ? pillNow(pill, axis) : pill._at;
+  pill._anim?.cancel();
+  pill._at = to;
+  pill.style.transform = move(to.pos);
+  pill.style[sizeProp] = `${to.size}px`;
+  pill.classList.add('show');
+  if (!from || prefersReducedMotion() || (Math.abs(from.pos - to.pos) < 1 && Math.abs(from.size - to.size) < 1)) return;
+  const travel = Math.abs(to.pos - from.pos);
+  const lag = travel * 0.3;
+  const mid = to.pos > from.pos
+    ? { pos: from.pos + lag, size: to.pos + to.size - (from.pos + lag) }
+    : { pos: to.pos, size: from.pos + from.size - lag - to.pos };
+  pill._anim = pill.animate([
+    { ...frame(from), easing: 'cubic-bezier(0.55, 0, 0.45, 1)' },
+    { ...frame(mid), offset: 0.42, easing: 'cubic-bezier(0.3, 1.22, 0.5, 1)' },
+    frame(to)
+  ], { duration: Math.round(Math.min(560, 360 + travel * 0.5)) });
+}
+
+// Menu lateral: a pílula desce ou sobe até a seção marcada
+function syncNavPill() {
+  const nav = $('#nav');
+  const pill = $('#nav-pill');
+  if (!nav || !pill) return;
+  const target = $('#nav .nav-item.active:not(.hidden)');
+  if (!target || !target.offsetHeight || !nav.offsetHeight) {
+    // menu escondido (celular com o menu fechado): na próxima vez a pílula só aparece no lugar
+    pill.classList.remove('show');
+    pill._anim?.cancel();
+    pill._at = null;
+    return;
+  }
+  const isDev = target.classList.contains('nav-dev');
+  pill.classList.toggle('is-dev', isDev);
+  // o item Dev tem uma linha tracejada em cima: a pílula começa abaixo dela
+  const skip = isDev ? target.offsetHeight - target.clientHeight : 0;
+  glidePill(pill, { pos: target.offsetTop + skip, size: target.offsetHeight - skip }, 'y');
+}
+
+// Ordem das telas no menu: decide de que lado a tela nova entra
+const SECTION_ORDER = ['painel', 'produtos', 'movimentos', 'emprestimos', 'relatorio', 'cadastros', 'usuarios', 'historico', 'chamados', 'perfil', 'dev'];
+
+// A tela nova entra com um leve deslize: de lado no celular (como quem passa as abas),
+// de cima ou de baixo no computador (acompanhando a pílula do menu).
+function animateSectionIn(section, previous) {
+  const el = $(`#sec-${section}`);
+  if (!el) return;
+  const dir = Math.sign(SECTION_ORDER.indexOf(section) - SECTION_ORDER.indexOf(previous)) || 1;
+  const phone = window.matchMedia('(max-width: 860px)').matches;
+  el.style.setProperty('--enter-x', phone ? `${dir * 22}px` : '0px');
+  el.style.setProperty('--enter-y', phone ? '0px' : `${dir * 12}px`);
+  el.classList.remove('section-enter');
+  void el.offsetWidth; // reinicia a animação
+  el.classList.add('section-enter');
+  const done = (event) => {
+    if (event.target !== el) return; // ignora animações de dentro da tela
+    el.classList.remove('section-enter');
+    el.removeEventListener('animationend', done);
+  };
+  el.addEventListener('animationend', done);
 }
 
 // Barra de baixo: só UMA aba marcada. Com o menu aberto, é o "Fechar";
@@ -1050,17 +1137,16 @@ function syncTabbar() {
   }
   const barBox = bar.getBoundingClientRect();
   const box = target.getBoundingClientRect();
-  if (!barBox.width || !box.width) return; // barra escondida (computador)
+  if (!barBox.width || !box.width) { pill._anim?.cancel(); pill._at = null; return; } // barra escondida (computador)
   const inset = 8;
-  pill.style.width = `${box.width - inset * 2}px`;
-  pill.style.transform = `translateX(${box.left - barBox.left + inset}px)`;
-  pill.classList.add('show');
-  if (!pill.classList.contains('ready')) requestAnimationFrame(() => pill.classList.add('ready'));
+  glidePill(pill, { pos: box.left - barBox.left + inset, size: box.width - inset * 2 }, 'x');
 }
 
 function showSection(section) {
   if (section === 'chamados' && state.section && state.section !== 'chamados') state.prevSection = state.section;
   if (!canSee(section)) section = 'painel';
+  const previous = state.section;
+  const changed = previous !== section && !$('#view-app').classList.contains('hidden');
   state.section = section;
   document.body.dataset.section = section;
   if (section === 'dev') dev.render();
@@ -1071,6 +1157,7 @@ function showSection(section) {
     if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
   }
   setMenu(false);
+  if (changed) animateSectionIn(section, previous);
   $('#menu-export').classList.toggle('hidden', !EXPORTS[section]);
   if (section === 'relatorio') loadReport();
   if (location.hash !== `#${section}`) history.replaceState(null, '', `#${section}`);
@@ -2580,8 +2667,12 @@ function renderTickets() {
   const shown = state.tickets.filter((t) => (!support || !state.ticketFilter
     || (state.ticketFilter === 'pendentes' ? t.status !== 'resolvido' : t.status === state.ticketFilter))
     && (!day || (toDate(t.at) && isoDay(toDate(t.at)) === day)));
+  // "aberto em" é a data em que o chamado foi criado; a situação (Abertos/Resolvidos) vem antes, separada
+  const n = shown.length;
+  const statusWord = support && state.ticketFilter === 'resolvido' ? (n === 1 ? ' resolvido' : ' resolvidos')
+    : support && state.ticketFilter === 'pendentes' ? (n === 1 ? ' ainda não resolvido' : ' ainda não resolvidos') : '';
   $('#ticket-info').textContent = day
-    ? `${fmtNum(shown.length)} ${shown.length === 1 ? 'chamado aberto' : 'chamados abertos'} em ${fmtDay(day)}${support && state.ticketFilter ? ` (${state.ticketFilter === 'pendentes' ? 'só os abertos' : 'só os resolvidos'})` : ''}.`
+    ? `${fmtNum(n)} ${n === 1 ? 'chamado' : 'chamados'}${statusWord}${statusWord ? ',' : ''} ${n === 1 ? 'aberto' : 'abertos'} em ${fmtDay(day)}.`
     : '';
   if (!shown.length) {
     clear(list, h('li', { class: 'empty' }, day
@@ -2912,7 +3003,9 @@ function bindStaticUi() {
     if (event.key === 'Escape' && $('#sidebar').classList.contains('open') && !$('#modal').open) setMenu(false);
   });
   window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setMenu(false); });
-  window.addEventListener('resize', () => syncTabbar());
+  window.addEventListener('resize', () => syncHighlights());
+  // A fonte do menu pode terminar de carregar depois: ajusta a pílula ao tamanho final
+  document.fonts?.ready.then(() => syncHighlights());
   // Bolinha no "Menu" da barra de baixo quando há pessoas aguardando ou erros novos
   const syncMenuBadge = () => {
     const any = ['#pending-badge', '#dev-badge', '#loans-badge', '#tickets-badge'].some((id) => { const el = $(id); return el && !el.classList.contains('hidden') && !el.closest('.nav-item')?.classList.contains('hidden'); });
