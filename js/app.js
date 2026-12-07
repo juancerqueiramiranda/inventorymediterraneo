@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.2';
+export const APP_VERSION = '2026.12.07.3';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -432,10 +432,22 @@ async function onChooseUsername(event) {
   await busy(event.submitter, async () => {
     try {
       if (await usernameTaken(username)) { errorEl.textContent = `O usuário ${username} já está em uso. Escolha outro.`; return; }
-      if (needsPassword) { await addPasswordToAccount(user, password); await user.reload(); }
+      // Primeiro o perfil, com o token renovado: ligar a senha antes mudava a conta
+      // no meio do caminho e o banco recusava o cadastro.
+      await user.getIdToken(true);
       await createProfile(user, name, username, sector);
+      if (needsPassword) {
+        try {
+          await addPasswordToAccount(user, password);
+          await user.reload();
+        } catch (error) {
+          // O cadastro já foi feito; a tela de "Criar senha" aparece em seguida para tentar de novo.
+          logError(error.code || 'senha-falhou', error.message, 'cadastro-senha');
+        }
+      }
       await handleAuth(user).catch((error) => showError(error));
     } catch (error) {
+      logError(error.code || 'cadastro-falhou', error.message, 'cadastro-google');
       errorEl.textContent = error.code === 'username-taken' ? `O usuário ${username} já está em uso. Escolha outro.` : friendlyError(error);
     }
   });
