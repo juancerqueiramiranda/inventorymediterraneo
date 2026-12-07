@@ -464,8 +464,9 @@ service cloud.firestore {
       // Conversa do chamado
       match /messages/{msgId} {
         allow read: if verified() && (get(ticketPath(id)).data.by == request.auth.uid || isSupport());
+        // getAfter: a primeira mensagem é gravada junto com o chamado, que ainda não existe antes do envio
         allow create: if verified()
-          && (get(ticketPath(id)).data.by == request.auth.uid || isSupport())
+          && (getAfter(ticketPath(id)).data.by == request.auth.uid || isSupport())
           && request.resource.data.keys().hasOnly(['text', 'by', 'byName', 'support', 'at'])
           && str(request.resource.data.text, 1, 2000)
           && request.resource.data.by == request.auth.uid
