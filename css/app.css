@@ -292,10 +292,9 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 #nav { position: relative; }
 .nav-pill {
   position: absolute; top: 0; left: 0; width: 100%; z-index: 0;
-  /* cores sólidas, já misturadas com o azul do menu, para as peças da gota não marcarem emenda */
-  --goo-r: 14px; --goo-edge: #5e5843; --goo-fill: linear-gradient(90deg, #174d80, #123e68);
+  --goo-r: 14px; --goo-fill: linear-gradient(90deg, #1b5a94, #14466f);
 }
-.nav-pill.is-dev { --goo-edge: #5b5ba1; --goo-fill: linear-gradient(90deg, #3f4980, #273a64); }
+.nav-pill.is-dev { --goo-fill: linear-gradient(90deg, #47528f, #2d4170); }
 .nav-item { position: relative; z-index: 1; transition: color 0.25s ease, padding-left 0.3s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.2s ease; }
 .nav-item:active { transform: scale(0.985); }
 /* Com a pílula na tela, o item marcado fica sem fundo próprio (quem pinta é a pílula) e o texto anda um pouco */
@@ -378,6 +377,7 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 .row-actions { display: flex; gap: 0.35rem; justify-content: flex-end; flex-wrap: wrap; }
 .row-out td:first-child { box-shadow: inset 3px 0 0 var(--coral); }
 .row-low td:first-child { box-shadow: inset 3px 0 0 var(--sun); }
+.row-ok td:first-child { box-shadow: inset 3px 0 0 var(--sea); }
 .row-pending td { background: #fff8ea; }
 .row-off td { opacity: 0.6; }
 .table select { min-height: 38px; padding: 0.4rem 2.3rem 0.4rem 0.75rem; width: auto; min-width: 180px; font-size: 0.9rem; background-position: right 0.6rem center; }
@@ -1022,6 +1022,7 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .table-products .more summary { width: 100%; }
   .table-products tr.row-out { border-left: 4px solid var(--coral); }
   .table-products tr.row-low { border-left: 4px solid var(--sun); }
+  .table-products tr.row-ok { border-left: 4px solid var(--sea); }
   .table-products tbody tr:hover td { background: transparent; }
   .table-products .empty { grid-column: 1 / -1; text-align: center; padding: 1.5rem 0.5rem; }
 
@@ -1472,16 +1473,12 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .goo .goo-cap.goo-edge { border-radius: var(--goo-r); }
 .goo .goo-cap.goo-fill { border-radius: calc(var(--goo-r) - 1px); }
 .goo .goo-bridge { width: 1px; }
-/* Gota em pé (menu lateral): peças com a largura toda e a ponte esticando na altura */
-.goo-y .goo-edge { width: 100%; }
-.goo-y .goo-fill { width: calc(100% - 2px); }
-.goo-y .goo-bridge { width: auto; height: 1px; }
-.goo-y .goo-bridge.goo-edge { width: 100%; }
-.goo-y .goo-bridge.goo-fill { width: calc(100% - 2px); }
-.goo-y .goo-rest {
-  position: absolute; top: 0; left: 0; width: 100%; box-sizing: border-box; display: none;
-  border: 1px solid var(--goo-edge); border-radius: var(--goo-r); background: var(--goo-fill);
-}
+/* Gota em pé (menu lateral): três peças de uma cor só (tampa de cima, tampa de baixo
+   e a ponte esticada no meio). Parada, uma peça inteira (.goo-rest) toma o lugar delas. */
+.goo-y i, .goo-y .goo-rest { position: absolute; top: 0; left: 0; width: 100%; background: var(--goo-fill); }
+.goo-y .goo-cap { height: calc(var(--goo-r) * 2); border-radius: var(--goo-r); }
+.goo-y .goo-bridge { width: 100%; height: 1px; }
+.goo-y .goo-rest { display: none; border-radius: var(--goo-r); }
 .goo-y.resting .goo-rest { display: block; }
 .goo-y.resting i { visibility: hidden; }
 /* Seletor de tema: mesmas cores do botão marcado, já misturadas com o fundo da barra lateral */

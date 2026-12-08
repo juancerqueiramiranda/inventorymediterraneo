@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.08.02';
+export const APP_VERSION = '2026.12.08.03';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1164,22 +1164,17 @@ function glideGoo(wrap, to, W, { min = -Infinity, max = Infinity } = {}) {
 }
 
 // ---------- Gota em pé (menu lateral do computador) ----------
-// Mesma ideia da barra de baixo, só que na vertical: a ponta de cima e a de baixo são
-// "tampas" redondas de tamanho fixo e a ponte entre elas estica. Assim a gota se adapta
-// a itens de alturas diferentes (nomes em uma ou duas linhas) mexendo só no deslocamento.
+// Mesma ideia da barra de baixo, só que na vertical e mais simples: uma tampa redonda em
+// cima, outra embaixo e uma ponte entre elas que estica (a ponte entra 2px em cada tampa,
+// para não sobrar emenda). Tudo de uma cor só, sem camada de borda. Mexe só no
+// deslocamento, então se adapta a itens de alturas diferentes sem engasgar.
 function gooPiecesY(wrap, r) {
   if (!wrap._p || wrap._r !== r) {
     wrap.textContent = '';
-    const mk = (cls) => { const el = document.createElement('i'); el.className = cls; wrap.append(el); return el; };
-    wrap._p = {
-      et: mk('goo-edge goo-cap'), eb: mk('goo-edge goo-cap'), em: mk('goo-edge goo-bridge'),
-      ft: mk('goo-fill goo-cap'), fb: mk('goo-fill goo-cap'), fm: mk('goo-fill goo-bridge')
-    };
-    // Parada, a gota é desenhada por uma peça inteira só (sem emendas entre as partes,
-    // que em telas com zoom podiam aparecer como um "dente" na borda)
-    wrap._rest = document.createElement('b'); wrap._rest.className = 'goo-rest'; wrap.append(wrap._rest);
-    wrap._p.et.style.height = wrap._p.eb.style.height = `${2 * r}px`;
-    wrap._p.ft.style.height = wrap._p.fb.style.height = `${2 * r - 2}px`;
+    const mk = (cls, tag = 'i') => { const el = document.createElement(tag); el.className = cls; wrap.append(el); return el; };
+    wrap._p = { top: mk('goo-cap'), bot: mk('goo-cap'), mid: mk('goo-bridge') };
+    wrap._rest = mk('goo-rest', 'b'); // parada, a gota é uma peça inteira só
+    wrap.style.setProperty('--goo-r', `${r}px`);
     wrap._r = r;
     wrap._at = null;
   }
@@ -1188,14 +1183,10 @@ function gooPiecesY(wrap, r) {
 
 // Posição de cada peça para a gota indo de "top" até "bot" (bordas de cima e de baixo)
 function gooFrameY(top, bot, r) {
-  const len = Math.max(bot - top - 2 * r, 0.01);
   return {
-    et: `translate3d(0, ${top}px, 0)`,
-    eb: `translate3d(0, ${bot - 2 * r}px, 0)`,
-    em: `translate3d(0, ${top + r}px, 0) scaleY(${len})`,
-    ft: `translate3d(1px, ${top + 1}px, 0)`,
-    fb: `translate3d(1px, ${bot - 2 * r + 1}px, 0)`,
-    fm: `translate3d(1px, ${top + r}px, 0) scaleY(${len})`
+    top: `translate3d(0, ${top}px, 0)`,
+    bot: `translate3d(0, ${bot - 2 * r}px, 0)`,
+    mid: `translate3d(0, ${top + r - 2}px, 0) scaleY(${Math.max(bot - top - 2 * r + 4, 0.01)})`
   };
 }
 
@@ -1206,7 +1197,7 @@ function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
     const running = wrap._anims?.some((an) => an.playState === 'running');
     if (running) {
       const y = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
-      from = { top: y(P.et), bot: y(P.eb) + 2 * r };
+      from = { top: y(P.top), bot: y(P.bot) + 2 * r };
     } else from = wrap._at;
   }
   wrap._anims?.forEach((an) => an.cancel());
