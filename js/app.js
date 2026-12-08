@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.08.03';
+export const APP_VERSION = '2026.12.08.04';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1164,56 +1164,26 @@ function glideGoo(wrap, to, W, { min = -Infinity, max = Infinity } = {}) {
 }
 
 // ---------- Gota em pé (menu lateral do computador) ----------
-// Mesma ideia da barra de baixo, só que na vertical e mais simples: uma tampa redonda em
-// cima, outra embaixo e uma ponte entre elas que estica (a ponte entra 2px em cada tampa,
-// para não sobrar emenda). Tudo de uma cor só, sem camada de borda. Mexe só no
-// deslocamento, então se adapta a itens de alturas diferentes sem engasgar.
-function gooPiecesY(wrap, r) {
-  if (!wrap._p || wrap._r !== r) {
-    wrap.textContent = '';
-    const mk = (cls, tag = 'i') => { const el = document.createElement(tag); el.className = cls; wrap.append(el); return el; };
-    wrap._p = { top: mk('goo-cap'), bot: mk('goo-cap'), mid: mk('goo-bridge') };
-    wrap._rest = mk('goo-rest', 'b'); // parada, a gota é uma peça inteira só
-    wrap.style.setProperty('--goo-r', `${r}px`);
-    wrap._r = r;
-    wrap._at = null;
+// No computador a gota é UMA peça só (um retângulo redondo). O movimento anima a borda de
+// cima e a altura juntas, com a borda da frente indo antes e a de trás vindo depois, então
+// ela estica no caminho e se acomoda no item. Por ser uma peça única, não tem emenda nem
+// como aparecer "partida" em nenhuma placa de vídeo ou zoom.
+function glideGooY(wrap, to, { min = -Infinity, max = Infinity } = {}) {
+  let el = wrap.querySelector('.goo-blob');
+  if (!el) { wrap.textContent = ''; el = document.createElement('b'); el.className = 'goo-blob'; wrap.append(el); }
+  const running = wrap._anim?.playState === 'running';
+  let from = wrap._at;
+  if (running) {
+    const cs = getComputedStyle(el);
+    const top = parseFloat(cs.top); from = { top, bot: top + parseFloat(cs.height) };
   }
-  return wrap._p;
-}
-
-// Posição de cada peça para a gota indo de "top" até "bot" (bordas de cima e de baixo)
-function gooFrameY(top, bot, r) {
-  return {
-    top: `translate3d(0, ${top}px, 0)`,
-    bot: `translate3d(0, ${bot - 2 * r}px, 0)`,
-    mid: `translate3d(0, ${top + r - 2}px, 0) scaleY(${Math.max(bot - top - 2 * r + 4, 0.01)})`
-  };
-}
-
-function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
-  const P = gooPiecesY(wrap, r);
-  let from = null;
-  if (wrap._at) {
-    const running = wrap._anims?.some((an) => an.playState === 'running');
-    if (running) {
-      const y = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
-      from = { top: y(P.top), bot: y(P.bot) + 2 * r };
-    } else from = wrap._at;
-  }
-  wrap._anims?.forEach((an) => an.cancel());
-  wrap._anims = null;
+  wrap._anim?.cancel();
+  wrap._anim = null;
   wrap._at = to;
-  const place = (top, bot) => { const f = gooFrameY(top, bot, r); for (const k in P) P[k].style.transform = f[k]; };
-  const rest = (top, bot) => {
-    place(top, bot);
-    wrap._rest.style.transform = `translate3d(0, ${top}px, 0)`;
-    wrap._rest.style.height = `${bot - top}px`;
-    wrap.classList.add('resting');
-  };
+  const place = (top, bot) => { el.style.top = `${top}px`; el.style.height = `${bot - top}px`; };
   wrap.classList.add('show');
-  if (!from || reducedMotion() || (Math.abs(from.top - to.top) < 0.5 && Math.abs(from.bot - to.bot) < 0.5)) { rest(to.top, to.bot); return; }
+  if (!from || reducedMotion() || (Math.abs(from.top - to.top) < 0.5 && Math.abs(from.bot - to.bot) < 0.5)) { place(to.top, to.bot); return; }
   place(from.top, from.bot);
-  wrap.classList.remove('resting');
 
   // Descendo, a borda de baixo vai na frente e a de cima vem atrás (e o contrário subindo)
   const dir = Math.sign((to.top + to.bot) - (from.top + from.bot)) || 1;
@@ -1221,7 +1191,8 @@ function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
   const over = Math.min(6, travel * 0.05) * dir;
   const keep = (y) => Math.min(max, Math.max(min, y));
   const lerp = (a, b, t) => a + (b - a) * t;
-  const frames = Object.fromEntries(Object.keys(P).map((k) => [k, []]));
+  const minH = 2 * 14;
+  const frames = [];
   for (let i = 0; i <= GOO_STEPS; i += 1) {
     const t = i / GOO_STEPS;
     const lt = easeOutQuad(clamp01(t / 0.6));
@@ -1231,19 +1202,17 @@ function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
     if (dir > 0) { bot = lerp(from.bot, to.bot, lt) + bump; top = lerp(from.top, to.top, tt); }
     else { top = lerp(from.top, to.top, lt) + bump; bot = lerp(from.bot, to.bot, tt); }
     top = keep(top); bot = keep(bot);
-    if (bot - top < 2 * r) { if (dir > 0) top = bot - 2 * r; else bot = top + 2 * r; }
+    if (bot - top < minH) { if (dir > 0) top = bot - minH; else bot = top + minH; }
     if (i === GOO_STEPS) { top = to.top; bot = to.bot; }
-    const f = gooFrameY(top, bot, r);
-    for (const k in P) frames[k].push({ transform: f[k] });
+    frames.push({ top: `${top}px`, height: `${bot - top}px` });
   }
-  const duration = Math.round(Math.min(560, 380 + travel * 0.25));
-  const anims = Object.keys(P).map((k) => P[k].animate(frames[k], { duration, easing: 'linear', fill: 'forwards' }));
-  wrap._anims = anims;
-  anims[0].finished.then(() => {
-    if (wrap._anims !== anims) return;
-    rest(to.top, to.bot);
-    anims.forEach((an) => an.cancel());
-    wrap._anims = null;
+  const anim = el.animate(frames, { duration: Math.round(Math.min(560, 380 + travel * 0.25)), easing: 'linear', fill: 'forwards' });
+  wrap._anim = anim;
+  anim.finished.then(() => {
+    if (wrap._anim !== anim) return; // já veio outra animação por cima
+    place(to.top, to.bot);
+    anim.cancel();
+    wrap._anim = null;
   }).catch(() => {});
 }
 
@@ -1260,13 +1229,10 @@ function syncNavPill() {
     pill._at = null;
     return;
   }
-  const isDev = target.classList.contains('nav-dev');
-  pill.classList.toggle('is-dev', isDev);
-  // o item Dev tem uma linha tracejada em cima: a gota começa abaixo dela
-  const skip = isDev ? target.offsetHeight - target.clientHeight : 0;
+  pill.classList.toggle('is-dev', target.classList.contains('nav-dev'));
   const items = $$('#nav .nav-item:not(.hidden)');
   const first = items[0]; const last = items[items.length - 1];
-  glideGooY(pill, { top: target.offsetTop + skip, bot: target.offsetTop + target.offsetHeight }, 14, {
+  glideGooY(pill, { top: target.offsetTop, bot: target.offsetTop + target.offsetHeight }, {
     min: first.offsetTop, max: last.offsetTop + last.offsetHeight
   });
 }
