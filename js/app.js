@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.08.04';
+export const APP_VERSION = '2026.12.08.05';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1188,10 +1188,10 @@ function glideGooY(wrap, to, { min = -Infinity, max = Infinity } = {}) {
   // Descendo, a borda de baixo vai na frente e a de cima vem atrás (e o contrário subindo)
   const dir = Math.sign((to.top + to.bot) - (from.top + from.bot)) || 1;
   const travel = Math.max(Math.abs(to.top - from.top), Math.abs(to.bot - from.bot));
-  const over = Math.min(6, travel * 0.05) * dir;
+  const over = Math.min(5, travel * 0.05) * dir; // passa um tiquinho e volta, como no celular
   const keep = (y) => Math.min(max, Math.max(min, y));
   const lerp = (a, b, t) => a + (b - a) * t;
-  const minH = 2 * 14;
+  const minH = 2 * 16;
   const frames = [];
   for (let i = 0; i <= GOO_STEPS; i += 1) {
     const t = i / GOO_STEPS;
@@ -1206,7 +1206,7 @@ function glideGooY(wrap, to, { min = -Infinity, max = Infinity } = {}) {
     if (i === GOO_STEPS) { top = to.top; bot = to.bot; }
     frames.push({ top: `${top}px`, height: `${bot - top}px` });
   }
-  const anim = el.animate(frames, { duration: Math.round(Math.min(560, 380 + travel * 0.25)), easing: 'linear', fill: 'forwards' });
+  const anim = el.animate(frames, { duration: Math.round(Math.min(540, 380 + travel * 0.3)), easing: 'linear', fill: 'forwards' });
   wrap._anim = anim;
   anim.finished.then(() => {
     if (wrap._anim !== anim) return; // já veio outra animação por cima

@@ -292,9 +292,10 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 #nav { position: relative; }
 .nav-pill {
   position: absolute; top: 0; left: 0; width: 100%; z-index: 0;
-  --goo-r: 14px; --goo-fill: linear-gradient(90deg, #1b5a94, #14466f);
+  /* mesma pílula da barra de baixo do celular: tom quente escuro com contorno dourado */
+  --goo-r: 16px; --goo-edge: #545243; --goo-fill: linear-gradient(180deg, #404744, #233646);
 }
-.nav-pill.is-dev { --goo-fill: linear-gradient(90deg, #47528f, #2d4170); }
+.nav-pill.is-dev { --goo-edge: #5b5ba1; --goo-fill: linear-gradient(180deg, #434b80, #283a62); }
 .nav-item { position: relative; z-index: 1; transition: color 0.25s ease, padding-left 0.3s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.2s ease; }
 .nav-item:active { transform: scale(0.985); }
 /* Com a pílula na tela, o item marcado fica sem fundo próprio (quem pinta é a pílula) e o texto anda um pouco */
@@ -1474,7 +1475,7 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .goo .goo-cap.goo-fill { border-radius: calc(var(--goo-r) - 1px); }
 .goo .goo-bridge { width: 1px; }
 /* Gota em pé (menu lateral): uma peça única, movida pelo JS */
-.goo-y .goo-blob { position: absolute; top: 0; left: 0; width: 100%; height: 0; display: block; border-radius: var(--goo-r); background: var(--goo-fill); }
+.goo-y .goo-blob { position: absolute; top: 0; left: 0; width: 100%; height: 0; display: block; box-sizing: border-box; border: 1px solid var(--goo-edge); border-radius: var(--goo-r); background: var(--goo-fill); }
 /* Seletor de tema: mesmas cores do botão marcado, já misturadas com o fundo da barra lateral */
 .theme-options { position: relative; }
 .theme-options button { position: relative; z-index: 1; }
@@ -1667,4 +1668,33 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
   .kpis-filter .kpi-icon svg { width: 16px; height: 16px; }
   .kpis-filter .kpi-label { font-size: 0.74rem; }
   .kpis-filter .kpi-value { font-size: 1.02rem; }
+}
+
+/* Menu lateral do computador com o mesmo jeito da barra de baixo do celular:
+   ícone azul-claro parado; na tela marcada, nome em branco e ícone dourado que dá um "pulinho" */
+@media (min-width: 861px) {
+  .nav-item {
+    color: #9fbad6; font-weight: 600;
+    transition: color 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .nav-item:hover { background: transparent; color: #fff; }
+  .nav-item .nav-icon { transition: stroke 0.3s cubic-bezier(0.32, 0.72, 0, 1), transform 0.2s ease; }
+  .nav-item:active { transform: none; }
+  .nav-item:active .nav-icon { transform: scale(0.9); }
+  .nav-pill.show ~ .nav-item.active, .nav-item.active { color: #fff; font-weight: 700; background: transparent; }
+  .nav-item.active .nav-icon { stroke: var(--sun); animation: tab-pop 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+  .nav-dev { color: #c9b8ff; }
+  .nav-dev.active .nav-icon { stroke: #c4b0ff; }
+}
+@keyframes tab-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .nav-item.active .nav-icon { animation: none; } }
+@media (min-width: 861px) {
+  .rail-btn { color: #9fbad6; font-weight: 600; border-radius: 16px; }
+  .rail-btn:hover { background: transparent; color: #fff; }
+  .rail-btn[aria-expanded="true"] {
+    color: #fff; background: linear-gradient(180deg, #404744, #233646); box-shadow: inset 0 0 0 1px #545243;
+  }
+  .rail-btn[aria-expanded="true"] .nav-icon { stroke: var(--sun); }
+  .rail-btn:active .nav-icon { transform: scale(0.9); }
 }
