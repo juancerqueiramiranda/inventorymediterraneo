@@ -1478,6 +1478,12 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .goo-y .goo-bridge { width: auto; height: 1px; }
 .goo-y .goo-bridge.goo-edge { width: 100%; }
 .goo-y .goo-bridge.goo-fill { width: calc(100% - 2px); }
+.goo-y .goo-rest {
+  position: absolute; top: 0; left: 0; width: 100%; box-sizing: border-box; display: none;
+  border: 1px solid var(--goo-edge); border-radius: var(--goo-r); background: var(--goo-fill);
+}
+.goo-y.resting .goo-rest { display: block; }
+.goo-y.resting i { visibility: hidden; }
 /* Seletor de tema: mesmas cores do botão marcado, já misturadas com o fundo da barra lateral */
 .theme-options { position: relative; }
 .theme-options button { position: relative; z-index: 1; }

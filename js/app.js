@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.08.01';
+export const APP_VERSION = '2026.12.08.02';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1175,6 +1175,9 @@ function gooPiecesY(wrap, r) {
       et: mk('goo-edge goo-cap'), eb: mk('goo-edge goo-cap'), em: mk('goo-edge goo-bridge'),
       ft: mk('goo-fill goo-cap'), fb: mk('goo-fill goo-cap'), fm: mk('goo-fill goo-bridge')
     };
+    // Parada, a gota é desenhada por uma peça inteira só (sem emendas entre as partes,
+    // que em telas com zoom podiam aparecer como um "dente" na borda)
+    wrap._rest = document.createElement('b'); wrap._rest.className = 'goo-rest'; wrap.append(wrap._rest);
     wrap._p.et.style.height = wrap._p.eb.style.height = `${2 * r}px`;
     wrap._p.ft.style.height = wrap._p.fb.style.height = `${2 * r - 2}px`;
     wrap._r = r;
@@ -1210,9 +1213,16 @@ function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
   wrap._anims = null;
   wrap._at = to;
   const place = (top, bot) => { const f = gooFrameY(top, bot, r); for (const k in P) P[k].style.transform = f[k]; };
+  const rest = (top, bot) => {
+    place(top, bot);
+    wrap._rest.style.transform = `translate3d(0, ${top}px, 0)`;
+    wrap._rest.style.height = `${bot - top}px`;
+    wrap.classList.add('resting');
+  };
   wrap.classList.add('show');
-  if (!from || reducedMotion() || (Math.abs(from.top - to.top) < 0.5 && Math.abs(from.bot - to.bot) < 0.5)) { place(to.top, to.bot); return; }
+  if (!from || reducedMotion() || (Math.abs(from.top - to.top) < 0.5 && Math.abs(from.bot - to.bot) < 0.5)) { rest(to.top, to.bot); return; }
   place(from.top, from.bot);
+  wrap.classList.remove('resting');
 
   // Descendo, a borda de baixo vai na frente e a de cima vem atrás (e o contrário subindo)
   const dir = Math.sign((to.top + to.bot) - (from.top + from.bot)) || 1;
@@ -1240,7 +1250,7 @@ function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
   wrap._anims = anims;
   anims[0].finished.then(() => {
     if (wrap._anims !== anims) return;
-    place(to.top, to.bot);
+    rest(to.top, to.bot);
     anims.forEach((an) => an.cancel());
     wrap._anims = null;
   }).catch(() => {});
