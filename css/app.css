@@ -376,9 +376,16 @@ input[aria-invalid="true"]:focus, select[aria-invalid="true"]:focus { box-shadow
 .col-qty { width: 190px; }
 .col-actions { text-align: right; }
 .row-actions { display: flex; gap: 0.35rem; justify-content: flex-end; flex-wrap: wrap; }
-.row-out td:first-child { box-shadow: inset 3px 0 0 var(--coral); }
-.row-low td:first-child { box-shadow: inset 3px 0 0 var(--sun); }
-.row-ok td:first-child { box-shadow: inset 3px 0 0 var(--sea); }
+/* Marca colorida ao lado de cada produto: uma barrinha arredondada, sempre na mesma
+   distância da borda e com o mesmo respiro em cima e embaixo, em todas as linhas */
+.row-out { --row-mark: var(--coral); }
+.row-low { --row-mark: var(--sun); }
+.row-ok { --row-mark: var(--sea); }
+:is(.row-out, .row-low, .row-ok) td:first-child { position: relative; }
+:is(.row-out, .row-low, .row-ok) td:first-child::before {
+  content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 4px;
+  border-radius: 4px; background: var(--row-mark);
+}
 .row-pending td { background: #fff8ea; }
 .row-off td { opacity: 0.6; }
 .table select { min-height: 38px; padding: 0.4rem 2.3rem 0.4rem 0.75rem; width: auto; min-width: 180px; font-size: 0.9rem; background-position: right 0.6rem center; }
@@ -1021,9 +1028,8 @@ button, a, summary, select, label, .stat, .nav-item { touch-action: manipulation
   .table-products .row-actions { display: flex; flex-wrap: nowrap; gap: 0.5rem; }
   .table-products .row-actions > .btn, .table-products .row-actions > .more { flex: 1 1 0; }
   .table-products .more summary { width: 100%; }
-  .table-products tr.row-out { border-left: 4px solid var(--coral); }
-  .table-products tr.row-low { border-left: 4px solid var(--sun); }
-  .table-products tr.row-ok { border-left: 4px solid var(--sea); }
+  .table-products tr:is(.row-out, .row-low, .row-ok) { border-left: 4px solid var(--row-mark); }
+  .table-products tr td:first-child::before { display: none; }
   .table-products tbody tr:hover td { background: transparent; }
   .table-products .empty { grid-column: 1 / -1; text-align: center; padding: 1.5rem 0.5rem; }
 
