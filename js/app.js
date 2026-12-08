@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.07.13';
+export const APP_VERSION = '2026.12.08.01';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -77,6 +77,7 @@ const state = {
   ticketDay: '',       // 'AAAA-MM-DD': mostra só os chamados abertos nesse dia
   prevSection: '',     // tela em que a pessoa estava antes de abrir Chamados
   stockFilter: '',     // atalho da busca: '', 'falta', 'baixo', 'cheio', 'validade'
+  panelFilter: '',     // caixa marcada no Painel: '', 'todos', 'cheio', 'baixo', 'falta'
   loanFilter: 'aberto',
   quick: null,         // entrada/saída rápida aberta no celular: { id, type, qty }
   report: { month: null, items: null, loading: false, key: '' },
@@ -1065,22 +1066,6 @@ function syncHighlights() {
   syncThemeGoo();
 }
 
-// Onde a pílula está agora, mesmo no meio de uma animação
-// Leva o destaque ("pílula") até o item marcado.
-// O movimento é uma transição de CSS só no deslocamento (transform), que o navegador
-// faz na placa de vídeo: fica liso até em celular simples. Se a pessoa trocar de novo
-// no meio do caminho, a pílula muda de rumo de onde está, sem pular.
-function glidePill(pill, to, axis) {
-  const sizeProp = axis === 'x' ? 'width' : 'height';
-  const first = !pill._at;
-  pill._at = to;
-  if (first) pill.classList.add('no-anim'); // primeira vez: aparece já no lugar
-  pill.style.transform = axis === 'x' ? `translate3d(${to.pos}px, 0, 0)` : `translate3d(0, ${to.pos}px, 0)`;
-  pill.style[sizeProp] = `${Math.max(to.size, 0)}px`;
-  if (first) { void pill.offsetWidth; pill.classList.remove('no-anim'); }
-  pill.classList.add('show');
-}
-
 // ---------- Pílula "gota" (barra de baixo e seletor de tema) ----------
 // A pílula é montada com peças que só se DESLOCAM (transform): a ponta de trás, a ponta da
 // frente e uma ponte esticada entre elas. Deslocamento o celular faz na placa de vídeo, sem
@@ -1178,23 +1163,111 @@ function glideGoo(wrap, to, W, { min = -Infinity, max = Infinity } = {}) {
   }).catch(() => {});
 }
 
-// Menu lateral: a pílula desce ou sobe até a seção marcada
+// ---------- Gota em pé (menu lateral do computador) ----------
+// Mesma ideia da barra de baixo, só que na vertical: a ponta de cima e a de baixo são
+// "tampas" redondas de tamanho fixo e a ponte entre elas estica. Assim a gota se adapta
+// a itens de alturas diferentes (nomes em uma ou duas linhas) mexendo só no deslocamento.
+function gooPiecesY(wrap, r) {
+  if (!wrap._p || wrap._r !== r) {
+    wrap.textContent = '';
+    const mk = (cls) => { const el = document.createElement('i'); el.className = cls; wrap.append(el); return el; };
+    wrap._p = {
+      et: mk('goo-edge goo-cap'), eb: mk('goo-edge goo-cap'), em: mk('goo-edge goo-bridge'),
+      ft: mk('goo-fill goo-cap'), fb: mk('goo-fill goo-cap'), fm: mk('goo-fill goo-bridge')
+    };
+    wrap._p.et.style.height = wrap._p.eb.style.height = `${2 * r}px`;
+    wrap._p.ft.style.height = wrap._p.fb.style.height = `${2 * r - 2}px`;
+    wrap._r = r;
+    wrap._at = null;
+  }
+  return wrap._p;
+}
+
+// Posição de cada peça para a gota indo de "top" até "bot" (bordas de cima e de baixo)
+function gooFrameY(top, bot, r) {
+  const len = Math.max(bot - top - 2 * r, 0.01);
+  return {
+    et: `translate3d(0, ${top}px, 0)`,
+    eb: `translate3d(0, ${bot - 2 * r}px, 0)`,
+    em: `translate3d(0, ${top + r}px, 0) scaleY(${len})`,
+    ft: `translate3d(1px, ${top + 1}px, 0)`,
+    fb: `translate3d(1px, ${bot - 2 * r + 1}px, 0)`,
+    fm: `translate3d(1px, ${top + r}px, 0) scaleY(${len})`
+  };
+}
+
+function glideGooY(wrap, to, r, { min = -Infinity, max = Infinity } = {}) {
+  const P = gooPiecesY(wrap, r);
+  let from = null;
+  if (wrap._at) {
+    const running = wrap._anims?.some((an) => an.playState === 'running');
+    if (running) {
+      const y = (el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
+      from = { top: y(P.et), bot: y(P.eb) + 2 * r };
+    } else from = wrap._at;
+  }
+  wrap._anims?.forEach((an) => an.cancel());
+  wrap._anims = null;
+  wrap._at = to;
+  const place = (top, bot) => { const f = gooFrameY(top, bot, r); for (const k in P) P[k].style.transform = f[k]; };
+  wrap.classList.add('show');
+  if (!from || reducedMotion() || (Math.abs(from.top - to.top) < 0.5 && Math.abs(from.bot - to.bot) < 0.5)) { place(to.top, to.bot); return; }
+  place(from.top, from.bot);
+
+  // Descendo, a borda de baixo vai na frente e a de cima vem atrás (e o contrário subindo)
+  const dir = Math.sign((to.top + to.bot) - (from.top + from.bot)) || 1;
+  const travel = Math.max(Math.abs(to.top - from.top), Math.abs(to.bot - from.bot));
+  const over = Math.min(6, travel * 0.05) * dir;
+  const keep = (y) => Math.min(max, Math.max(min, y));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const frames = Object.fromEntries(Object.keys(P).map((k) => [k, []]));
+  for (let i = 0; i <= GOO_STEPS; i += 1) {
+    const t = i / GOO_STEPS;
+    const lt = easeOutQuad(clamp01(t / 0.6));
+    const tt = easeInOutCubic(clamp01((t - 0.12) / 0.88));
+    const bump = over * Math.sin(Math.PI * clamp01((t - 0.32) / 0.6));
+    let top; let bot;
+    if (dir > 0) { bot = lerp(from.bot, to.bot, lt) + bump; top = lerp(from.top, to.top, tt); }
+    else { top = lerp(from.top, to.top, lt) + bump; bot = lerp(from.bot, to.bot, tt); }
+    top = keep(top); bot = keep(bot);
+    if (bot - top < 2 * r) { if (dir > 0) top = bot - 2 * r; else bot = top + 2 * r; }
+    if (i === GOO_STEPS) { top = to.top; bot = to.bot; }
+    const f = gooFrameY(top, bot, r);
+    for (const k in P) frames[k].push({ transform: f[k] });
+  }
+  const duration = Math.round(Math.min(560, 380 + travel * 0.25));
+  const anims = Object.keys(P).map((k) => P[k].animate(frames[k], { duration, easing: 'linear', fill: 'forwards' }));
+  wrap._anims = anims;
+  anims[0].finished.then(() => {
+    if (wrap._anims !== anims) return;
+    place(to.top, to.bot);
+    anims.forEach((an) => an.cancel());
+    wrap._anims = null;
+  }).catch(() => {});
+}
+
+// Menu lateral: a gota desce ou sobe até a seção marcada, esticando no caminho
 function syncNavPill() {
   const nav = $('#nav');
   const pill = $('#nav-pill');
   if (!nav || !pill) return;
   const target = $('#nav .nav-item.active:not(.hidden)');
-  if (!target || !target.offsetHeight || !nav.offsetHeight) {
-    // menu escondido (celular com o menu fechado): na próxima vez a pílula só aparece no lugar
+  const phoneMenu = window.matchMedia('(max-width: 860px)').matches; // no celular o menu é uma grade
+  if (phoneMenu || !target || !target.offsetHeight || !nav.offsetHeight) {
+    // menu escondido: na próxima vez a gota só aparece no lugar
     pill.classList.remove('show');
     pill._at = null;
     return;
   }
   const isDev = target.classList.contains('nav-dev');
   pill.classList.toggle('is-dev', isDev);
-  // o item Dev tem uma linha tracejada em cima: a pílula começa abaixo dela
+  // o item Dev tem uma linha tracejada em cima: a gota começa abaixo dela
   const skip = isDev ? target.offsetHeight - target.clientHeight : 0;
-  glidePill(pill, { pos: target.offsetTop + skip, size: target.offsetHeight - skip }, 'y');
+  const items = $$('#nav .nav-item:not(.hidden)');
+  const first = items[0]; const last = items[items.length - 1];
+  glideGooY(pill, { top: target.offsetTop + skip, bot: target.offsetTop + target.offsetHeight }, 14, {
+    min: first.offsetTop, max: last.offsetTop + last.offsetHeight
+  });
 }
 
 // Ordem das telas no menu: decide de que lado a tela nova entra
@@ -1386,31 +1459,40 @@ function renderBanners() {
 // =====================================================================
 //  Painel
 // =====================================================================
+const PANEL_LIST_TITLES = {
+  todos: 'Todos os produtos', cheio: 'Estoque em dia', baixo: 'Estoque baixo', falta: 'Sem estoque'
+};
+
 function renderDashboard() {
-  const totalItems = state.products.reduce((sum, p) => sum + (Number(p.quantity) || 0), 0);
   const low = state.products.filter((p) => stockStatus(p) !== 'ok');
-  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
-  const today = state.movements.filter((m) => (toDate(m.at) || new Date()) >= startOfDay);
 
-  const stat = (label, value, tone, section) => h('button', {
-    type: 'button', class: `stat ${tone || ''}`, onclick: () => {
-      if (section === 'low') { state.stockFilter = 'baixo'; renderProducts(); showSection('produtos'); }
-      else showSection(section);
-    }
-  }, h('span', { class: 'stat-value' }, fmtNum(value)), h('span', { class: 'stat-label' }, label));
+  // Caixas do resumo: a quantidade de cada uma e qual está marcada
+  for (const box of $$('#stats .kpi')) {
+    const key = box.dataset.panel;
+    const n = key === 'todos' ? state.products.length : state.products.filter((p) => matchesStock(p, key)).length;
+    box.querySelector('.kpi-value').textContent = fmtNum(n);
+    box.setAttribute('aria-pressed', String(key === state.panelFilter));
+  }
 
-  clear($('#stats'),
-    stat('produtos cadastrados', state.products.length, '', 'produtos'),
-    stat('itens em estoque', totalItems, '', 'produtos'),
-    stat(low.length === 1 ? 'produto no mínimo ou zerado' : 'produtos no mínimo ou zerados', low.length, low.length ? 'warn' : '', 'low'),
-    stat(today.length === 1 ? 'movimentação hoje' : 'movimentações hoje', today.length, '', 'movimentos'));
-
-  const lowSorted = [...low].sort((a, b) => ratio(a) - ratio(b)).slice(0, 8);
-  clear($('#low-list'), lowSorted.length
-    ? lowSorted.map((p) => h('li', {},
+  // Lista da esquerda: sem caixa marcada, mostra o que precisa de reposição;
+  // com uma caixa marcada, mostra os produtos daquela caixa
+  const key = state.panelFilter;
+  const pool = key === 'todos' ? state.products : key ? state.products.filter((p) => matchesStock(p, key)) : low;
+  const sorted = [...pool].sort((a, b) => (key === 'todos' || key === 'cheio') ? a.name.localeCompare(b.name, 'pt-BR') : ratio(a) - ratio(b));
+  $('#low-title').textContent = PANEL_LIST_TITLES[key] || 'Precisam de reposição';
+  const emptyText = !state.products.length ? 'Nenhum produto cadastrado ainda.'
+    : key === 'cheio' ? 'Nenhum produto com o estoque em dia.'
+    : key === 'baixo' ? 'Nenhum produto com estoque baixo.'
+    : key === 'falta' ? 'Nenhum produto sem estoque.'
+    : 'Tudo acima do estoque mínimo.';
+  clear($('#low-list'), sorted.length
+    ? sorted.slice(0, 8).map((p) => h('li', {},
         h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, [catName(p.categoryId), p.location].filter(Boolean).join(' · ') || 'Sem grupo')),
         tide(p)))
-    : h('li', { class: 'empty' }, state.products.length ? 'Tudo acima do estoque mínimo.' : 'Nenhum produto cadastrado ainda.'));
+    : h('li', { class: 'empty' }, emptyText));
+  const more = $('#low-more');
+  more.classList.toggle('hidden', sorted.length <= 8);
+  more.textContent = `Ver os ${fmtNum(sorted.length)} em Produtos`;
 
   // Validade: vencidos e vencendo (só o que ainda tem em estoque)
   const expiring = state.products.filter(needsExpiryCare).sort((a, b) => daysUntil(a.expiresAt) - daysUntil(b.expiresAt));
@@ -1501,22 +1583,19 @@ function matchesStock(p, filter) {
   if (!filter) return true;
   const status = stockStatus(p);
   if (filter === 'falta') return status === 'out';
-  if (filter === 'baixo') return status !== 'ok';
+  if (filter === 'baixo') return status === 'low';
   if (filter === 'cheio') return status === 'ok';
+  if (filter === 'repor') return status !== 'ok';
   if (filter === 'validade') return needsExpiryCare(p);
   return true;
 }
 
 // Atalhos de estoque embaixo da busca, com quantos produtos há em cada um
 function renderStockChips() {
-  for (const chip of $$('#stock-chips .chip')) {
+  for (const chip of $$('#stock-chips .kpi')) {
     const key = chip.dataset.stock;
     chip.setAttribute('aria-pressed', String(key === state.stockFilter));
-    const counter = chip.querySelector('.chip-count');
-    if (counter) {
-      const n = state.products.filter((p) => matchesStock(p, key)).length;
-      counter.textContent = n ? fmtNum(n) : '';
-    }
+    chip.querySelector('.kpi-value').textContent = fmtNum(state.products.filter((p) => matchesStock(p, key)).length);
     if (key === 'validade') chip.classList.toggle('hidden', !state.products.some((p) => p.expiresAt) && state.stockFilter !== 'validade');
   }
 }
@@ -3249,7 +3328,18 @@ function bindStaticUi() {
   $('#product-search').addEventListener('input', debounce(renderProducts, 120));
   $('#filter-category').addEventListener('change', renderProducts);
   $('#filter-group').addEventListener('change', renderProducts);
-  for (const chip of $$('#stock-chips .chip')) {
+  for (const box of $$('#stats .kpi')) {
+    box.addEventListener('click', () => {
+      state.panelFilter = state.panelFilter === box.dataset.panel ? '' : box.dataset.panel; // clicar de novo volta ao normal
+      renderDashboard();
+      if (window.matchMedia('(max-width: 860px)').matches) $('#low-list').closest('.panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  $('#low-more').addEventListener('click', () => {
+    state.stockFilter = state.panelFilter === 'todos' ? '' : state.panelFilter || 'repor';
+    renderProducts(); showSection('produtos');
+  });
+  for (const chip of $$('#stock-chips .kpi')) {
     chip.addEventListener('click', () => { state.stockFilter = chip.dataset.stock; renderProducts(); });
   }
   // Empréstimos
