@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.09.01';
+export const APP_VERSION = '2026.12.09.02';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -2828,8 +2828,7 @@ function renderEmailChange() {
   const button = $('#email-change');
   const note = $('#email-pending');
   if (!button || !note) return;
-  // O e-mail do admin principal e do Dev é o que dá esse acesso: trocar faria perder o acesso
-  button.classList.toggle('hidden', emailLocked());
+  button.classList.remove('hidden');
   const pending = state.pendingEmail;
   note.classList.toggle('hidden', !pending);
   if (pending) {
@@ -2901,8 +2900,13 @@ async function syncAccountEmail() {
 }
 
 function openEmailChange(prefill = '') {
-  if (emailLocked()) return;
   const { A } = state.fb;
+  // Admin principal e Dev: o acesso vem deste e-mail (config.js e firestore.rules)
+  const locked = emailLocked();
+  const lockedNote = locked ? h('div', { class: 'email-locked-note' },
+    h('strong', {}, `Atenção: seu acesso de ${isDevEmail(state.user.email) ? 'Dev e de administrador principal' : 'administrador principal'} vem deste e-mail.`),
+    h('p', {}, 'Antes de clicar no link de confirmação, coloque o e-mail novo nas listas ADMIN_EMAILS e DEV_EMAILS (em js/config.js e no firestore.rules) e publique as regras. Se confirmar antes, você entra como uma conta comum e perde esse acesso até as listas serem atualizadas.')) : null;
+  const understood = locked ? h('input', { type: 'checkbox' }) : null;
   const withPassword = hasPassword(state.user);
   const newEmail = h('input', { type: 'email', autocomplete: 'email', maxlength: '120', value: prefill, placeholder: 'nome@exemplo.com' });
   const password = withPassword ? h('input', { type: 'password', autocomplete: 'current-password', maxlength: '128' }) : null;
@@ -2929,6 +2933,7 @@ function openEmailChange(prefill = '') {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errorEl.textContent = 'Digite um e-mail válido.'; return; }
     if (email === (state.user.email || '').toLowerCase()) { errorEl.textContent = 'Esse já é o seu e-mail.'; return; }
     if (withPassword && !password.value) { errorEl.textContent = 'Digite sua senha atual.'; return; }
+    if (locked && !understood.checked) { errorEl.textContent = 'Marque que você entendeu o aviso sobre o seu acesso.'; return; }
     try {
       await confirmIdentity();
       await sendWithFallback((settings) => A.verifyBeforeUpdateEmail(state.user, email, settings));
@@ -2960,6 +2965,7 @@ function openEmailChange(prefill = '') {
     title: 'Trocar e-mail',
     body: h('div', { class: 'stack-form' },
       h('p', { class: 'muted small' }, 'Seu e-mail atual é ', h('strong', {}, state.user.email), '.'),
+      lockedNote,
       field('E-mail novo', newEmail),
       password ? field('Sua senha atual', password, 'Para confirmar que é você.') : h('p', { class: 'muted small' }, 'Sua conta entra pelo Google: vamos pedir para você escolher a sua conta de novo, para confirmar que é você.'),
       h('ul', { class: 'confirm-list small' },
@@ -2967,6 +2973,7 @@ function openEmailChange(prefill = '') {
         h('li', {}, 'Até lá, nada muda: você continua entrando como sempre.'),
         h('li', {}, 'Depois de confirmar, entre de novo com o mesmo usuário (nome.cmed) e a mesma senha.'),
         h('li', {}, 'O e-mail atual recebe um aviso da troca, com um link para desfazer se não tiver sido você.')),
+      locked ? h('label', { class: 'check-line' }, understood, ' Entendi: vou atualizar as listas antes de confirmar.') : null,
       errorEl),
     actions: [h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'), send]
   });
