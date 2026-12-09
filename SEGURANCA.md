@@ -24,6 +24,7 @@ O site é público (qualquer pessoa pode ver o código no GitHub), então **nada
 - Conta desativada perde o acesso na hora, mesmo com a página aberta.
 - O dia a dia é desativar, não apagar. Quando precisa, o admin pode **resetar o perfil** (apaga o perfil, mas guarda nome, usuário e setor para a pessoa só confirmar no próximo login, voltando como Pendente) ou **excluir a conta** (apaga o perfil e solta o nome.cmed, sem guardar nada). Os dois pedem que se digite RESETAR ou EXCLUIR, nunca valem para a própria conta, para o admin principal nem para o Dev, e quem está no setor Desenvolvedor só o Dev mexe.
 - Movimentações, empréstimos e o Histórico continuam apontando para quem fez, mesmo depois de um reset ou exclusão.
+- Trocar e-mail (Minha conta): a pessoa confirma que é ela (senha atual, ou a conta Google) e o Firebase manda um link para o e-mail novo; a troca só vale depois do clique. O e-mail antigo recebe um aviso com link para desfazer. O perfil e o nome.cmed só passam a apontar para o e-mail que já está confirmado no login (as regras conferem pelo token). O e-mail do admin principal e do Dev não pode ser trocado pelo sistema, porque é ele que dá esse acesso.
 - Chamados: cada pessoa vê só os seus. Quem atende (lê todos, responde e resolve) são o Dev, os administradores e quem está no setor Tecnologia (TI) com acesso já liberado. Ninguém entra nem sai da TI sozinho: só um admin muda esse setor, porque ele dá acesso aos chamados de todo mundo. Quem escolhe TI no cadastro nasce Pendente, então o admin vê o setor antes de liberar.
 
 ### Nível Dev

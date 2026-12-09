@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.08.06';
+export const APP_VERSION = '2026.12.09.01';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -273,15 +273,23 @@ async function readResetData(uid) {
   }
 }
 
-async function emailForUsername(username) {
+// E-mail do login de um nome.cmed. Se a pessoa pediu para trocar o e-mail, vem também o novo
+// (pendingEmail): ele passa a valer assim que ela clica no link de confirmação.
+async function usernameEntry(username) {
   const { F, db } = state.fb;
   try {
     const snap = await F.getDoc(F.doc(db, 'usernames', username));
-    return snap.exists() ? snap.data().email : null;
+    return snap.exists() ? snap.data() : null;
   } catch {
     return null;
   }
 }
+
+async function emailForUsername(username) {
+  return (await usernameEntry(username))?.email || null;
+}
+
+const BAD_LOGIN = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'];
 
 const hasPassword = (user) => Boolean(user?.providerData?.some((p) => p.providerId === 'password'));
 
@@ -502,6 +510,14 @@ async function onChooseUsername(event) {
 function applyProfile(profile) {
   const previousReal = state.realLevel;
   state.profile = profile;
+  // O e-mail do login mudou (troca confirmada): o perfil e o nome.cmed passam a apontar para o novo
+  if (profile?.email && state.user?.email && profile.email.toLowerCase() !== state.user.email.toLowerCase()) syncAccountEmail();
+  // Troca de e-mail esperando confirmação (lida uma vez por login)
+  if (profile && state.pendingLoadedFor !== state.user?.uid) {
+    state.pendingLoadedFor = state.user?.uid;
+    state.pendingEmail = '';
+    loadPendingEmail();
+  }
   const roleLevel = profile && profile.active ? (ROLES[profile.role]?.level ?? 0) : 0;
   state.realLevel = isDevEmail(state.user?.email) ? 5 : isAdminEmail(state.user?.email) ? 4 : roleLevel;
   if (state.realLevel < 5) state.viewAs = null;
@@ -626,11 +642,17 @@ async function onLogin(event) {
   await busy(button, async () => {
     const { A, auth } = state.fb;
     try {
-      const email = await emailForUsername(username);
+      const entry = await usernameEntry(username);
       // Mesma mensagem para usuário inexistente e senha errada: não revela quem tem conta.
-      if (!email) { errorEl.textContent = 'Usuário ou senha incorretos.'; return; }
+      if (!entry?.email) { errorEl.textContent = 'Usuário ou senha incorretos.'; return; }
       await A.setPersistence(auth, $('#login-remember').checked ? A.browserLocalPersistence : A.browserSessionPersistence);
-      await A.signInWithEmailAndPassword(auth, email, password);
+      try {
+        await A.signInWithEmailAndPassword(auth, entry.email, password);
+      } catch (error) {
+        // A pessoa confirmou a troca de e-mail e ainda não entrou desde então: o login já é pelo novo
+        if (!entry.pendingEmail || !BAD_LOGIN.includes(error.code)) throw error;
+        await A.signInWithEmailAndPassword(auth, entry.pendingEmail, password);
+      }
       $('#login-password').value = '';
     } catch (error) {
       errorEl.textContent = friendlyError(error);
@@ -685,8 +707,11 @@ async function onForgot(event) {
   if (!typed) { $('#forgot-error').textContent = 'Digite seu usuário ou e-mail.'; return; }
   await busy(event.submitter, async () => {
     try {
-      const email = typed.includes('@') ? typed : await emailForUsername(normalizeUsername(typed));
-      if (email) await sendWithFallback((settings) => state.fb.A.sendPasswordResetEmail(state.fb.auth, email, settings));
+      const entry = typed.includes('@') ? { email: typed } : await usernameEntry(normalizeUsername(typed));
+      // Com troca de e-mail em andamento, manda para os dois: só chega no que for o login atual
+      for (const email of [entry?.email, entry?.pendingEmail].filter(Boolean)) {
+        await sendWithFallback((settings) => state.fb.A.sendPasswordResetEmail(state.fb.auth, email, settings));
+      }
     } catch (error) {
       if (!['auth/user-not-found', 'auth/invalid-email'].includes(error.code)) {
         $('#forgot-error').textContent = friendlyError(error);
@@ -989,6 +1014,7 @@ function renderShell() {
   $('#profile-role').classList.toggle('role-dev', roleKey === 'dev');
   $('#profile-name').value = state.profile?.name || '';
   $('#profile-email').value = state.user?.email || '';
+  renderEmailChange();
   $('#pw-username').value = state.profile?.username || state.user?.email || '';
   const first = myName().split(' ')[0];
   $('#greeting').textContent = `Olá, ${first}`;
@@ -2789,6 +2815,164 @@ async function onSaveProfile(event) {
   });
 }
 
+// ---------- Trocar o e-mail da conta ----------
+// O Firebase manda um link para o e-mail novo; a troca só acontece quando a pessoa clica nele.
+// O e-mail antigo recebe um aviso com um link para desfazer, se não tiver sido ela.
+// Depois da troca o Firebase encerra as sessões abertas: a pessoa entra de novo com o mesmo nome.cmed e senha.
+let syncingEmail = false;
+let emailWatch = null;
+
+const emailLocked = () => isAdminEmail(state.user?.email) || isDevEmail(state.user?.email);
+
+function renderEmailChange() {
+  const button = $('#email-change');
+  const note = $('#email-pending');
+  if (!button || !note) return;
+  // O e-mail do admin principal e do Dev é o que dá esse acesso: trocar faria perder o acesso
+  button.classList.toggle('hidden', emailLocked());
+  const pending = state.pendingEmail;
+  note.classList.toggle('hidden', !pending);
+  if (pending) {
+    clear(note,
+      'Aguardando você confirmar ', h('strong', {}, pending), '. Abra o link que mandamos para esse e-mail. Até lá, o login continua com o atual. ',
+      h('button', { type: 'button', class: 'link', onclick: () => openEmailChange(pending) }, 'Reenviar'));
+  }
+  watchEmailChange();
+}
+
+// Lê do nome.cmed se há uma troca esperando confirmação
+async function loadPendingEmail() {
+  if (!state.profile?.username) return;
+  const entry = await usernameEntry(state.profile.username);
+  const pending = entry?.pendingEmail && entry.pendingEmail.toLowerCase() !== (state.user?.email || '').toLowerCase() ? entry.pendingEmail : '';
+  if (pending !== (state.pendingEmail || '')) { state.pendingEmail = pending; renderEmailChange(); }
+}
+
+// Enquanto espera a confirmação, confere quando a pessoa volta para o sistema (e de tempos em tempos)
+function watchEmailChange() {
+  if (!state.pendingEmail || !state.user) { clearInterval(emailWatch); emailWatch = null; return; }
+  if (emailWatch) return;
+  emailWatch = setInterval(() => { if (document.visibilityState === 'visible') checkEmailChange(); }, 20000);
+}
+
+async function checkEmailChange() {
+  if (!state.user) { clearInterval(emailWatch); emailWatch = null; return; }
+  if (!state.pendingEmail || syncingEmail) return;
+  try {
+    await state.user.reload();
+  } catch (error) {
+    if (['auth/user-token-expired', 'auth/invalid-user-token'].includes(error.code)) emailChangedSignOut();
+    return;
+  }
+  if (state.profile?.email && state.user.email && state.user.email.toLowerCase() !== state.profile.email.toLowerCase()) syncAccountEmail();
+}
+
+async function emailChangedSignOut() {
+  clearInterval(emailWatch);
+  emailWatch = null;
+  state.pendingEmail = '';
+  toast('Seu e-mail foi trocado. Entre de novo com o mesmo usuário e senha.', 'success');
+  try { await state.fb.A.signOut(state.fb.auth); } catch { /* já saiu */ }
+}
+
+async function syncAccountEmail() {
+  if (syncingEmail || !state.user) return;
+  syncingEmail = true;
+  const { F, db } = state.fb;
+  try {
+    await state.user.getIdToken(true); // o banco confere o e-mail novo pelo token
+    const email = state.user.email;
+    const batch = F.writeBatch(db);
+    batch.update(F.doc(db, 'users', state.user.uid), { email, updatedAt: F.serverTimestamp() });
+    if (state.profile?.username) {
+      batch.update(F.doc(db, 'usernames', state.profile.username), { email, pendingEmail: F.deleteField() });
+    }
+    await batch.commit();
+    state.pendingEmail = '';
+    $('#profile-email').value = email;
+    renderEmailChange();
+    toast(`Pronto: seu e-mail agora é ${email}.`, 'success');
+  } catch (error) {
+    if (['auth/user-token-expired', 'auth/invalid-user-token'].includes(error.code)) emailChangedSignOut();
+    else reportError(error, 'troca de e-mail');
+  } finally {
+    syncingEmail = false;
+  }
+}
+
+function openEmailChange(prefill = '') {
+  if (emailLocked()) return;
+  const { A } = state.fb;
+  const withPassword = hasPassword(state.user);
+  const newEmail = h('input', { type: 'email', autocomplete: 'email', maxlength: '120', value: prefill, placeholder: 'nome@exemplo.com' });
+  const password = withPassword ? h('input', { type: 'password', autocomplete: 'current-password', maxlength: '128' }) : null;
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const send = h('button', { type: 'button', class: 'btn btn-primary' }, withPassword ? 'Enviar link de confirmação' : 'Confirmar com o Google e enviar');
+
+  // Antes de mexer no e-mail o Firebase pede que a pessoa prove que é ela
+  const confirmIdentity = async () => {
+    if (withPassword) {
+      await A.reauthenticateWithCredential(state.user, A.EmailAuthProvider.credential(state.user.email, password.value));
+    } else if (isDesktopApp()) {
+      const token = await window.__TAURI_INTERNALS__.invoke('google_login');
+      await A.reauthenticateWithCredential(state.user, A.GoogleAuthProvider.credential(token));
+    } else {
+      const provider = new A.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account', login_hint: state.user.email });
+      await A.reauthenticateWithPopup(state.user, provider);
+    }
+  };
+
+  send.addEventListener('click', () => busy(send, async () => {
+    errorEl.textContent = '';
+    const email = newEmail.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errorEl.textContent = 'Digite um e-mail válido.'; return; }
+    if (email === (state.user.email || '').toLowerCase()) { errorEl.textContent = 'Esse já é o seu e-mail.'; return; }
+    if (withPassword && !password.value) { errorEl.textContent = 'Digite sua senha atual.'; return; }
+    try {
+      await confirmIdentity();
+      await sendWithFallback((settings) => A.verifyBeforeUpdateEmail(state.user, email, settings));
+      // Guarda o e-mail novo no nome.cmed: assim o login continua funcionando logo depois da confirmação
+      if (state.profile?.username) {
+        const { F, db } = state.fb;
+        await F.updateDoc(F.doc(db, 'usernames', state.profile.username), { pendingEmail: email });
+      }
+      state.pendingEmail = email;
+      renderEmailChange();
+      closeModal();
+      toast(`Enviamos o link para ${email}. A troca só acontece quando você clicar nele.`, 'success');
+    } catch (error) {
+      const code = typeof error === 'string' ? error : error?.code;
+      errorEl.textContent = code === 'auth/invalid-credential' || code === 'auth/wrong-password' ? 'A senha atual está errada.'
+        : code === 'auth/email-already-in-use' ? 'Esse e-mail já é usado por outra conta.'
+        : code === 'auth/user-mismatch' ? 'Escolha a mesma conta Google com que você entra no sistema.'
+        : ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled', 'cancelled'].includes(code) ? 'Confirmação com o Google cancelada.'
+        : code === 'auth/too-many-requests' ? 'Foram muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
+        : typeof error === 'string' ? 'Não foi possível confirmar com o Google agora. Tente de novo.'
+        : friendlyError(error);
+      if (!['auth/invalid-credential', 'auth/wrong-password', 'auth/email-already-in-use', 'cancelled', 'auth/popup-closed-by-user'].includes(code)) {
+        logError(code || 'trocar-email', error?.message || String(error), 'trocar-email');
+      }
+    }
+  }));
+
+  openModal({
+    title: 'Trocar e-mail',
+    body: h('div', { class: 'stack-form' },
+      h('p', { class: 'muted small' }, 'Seu e-mail atual é ', h('strong', {}, state.user.email), '.'),
+      field('E-mail novo', newEmail),
+      password ? field('Sua senha atual', password, 'Para confirmar que é você.') : h('p', { class: 'muted small' }, 'Sua conta entra pelo Google: vamos pedir para você escolher a sua conta de novo, para confirmar que é você.'),
+      h('ul', { class: 'confirm-list small' },
+        h('li', {}, 'Mandamos um link para o e-mail novo. A troca só acontece quando você clicar nele.'),
+        h('li', {}, 'Até lá, nada muda: você continua entrando como sempre.'),
+        h('li', {}, 'Depois de confirmar, entre de novo com o mesmo usuário (nome.cmed) e a mesma senha.'),
+        h('li', {}, 'O e-mail atual recebe um aviso da troca, com um link para desfazer se não tiver sido você.')),
+      errorEl),
+    actions: [h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'), send]
+  });
+  (prefill ? (password || send) : newEmail).focus();
+}
+
 async function onChangePassword(event) {
   event.preventDefault();
   const errorEl = $('#password-error');
@@ -3148,6 +3332,9 @@ function bindStaticUi() {
   $('#form-register').addEventListener('submit', onRegister);
   $('#form-forgot').addEventListener('submit', onForgot);
   $('#pw-forgot').addEventListener('click', onForgotInside);
+  $('#email-change').addEventListener('click', () => openEmailChange());
+  // Voltou para o sistema depois de clicar no link (talvez no celular): confere se a troca já valeu
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkEmailChange(); });
   $('#new-ticket').addEventListener('click', openTicketForm);
   for (const chip of $$('#ticket-chips .chip')) {
     chip.addEventListener('click', () => { state.ticketFilter = chip.dataset.ticket; renderTickets(); });
