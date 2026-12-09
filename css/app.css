@@ -1758,3 +1758,9 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
   .exp-item-side { width: 100%; flex-direction: row; justify-content: space-between; align-items: center; }
 }
 :root[data-theme="dark"] .exp-tab-count { background: rgba(255, 255, 255, 0.1); }
+
+/* Entrada rápida (celular): validade do que chegou */
+.quick-exp { margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px dashed rgba(0, 0, 0, 0.12); text-align: left; }
+.quick-exp .field, .quick-exp .field-label, .quick-exp .validity-read, .quick-exp .validity-merge, .quick-exp .field-hint { text-align: left; justify-content: flex-start; }
+.quick .made-link { display: inline-block; margin-top: 0.6rem; }
+:root[data-theme="dark"] .quick-exp { border-top-color: rgba(255, 255, 255, 0.14); }
