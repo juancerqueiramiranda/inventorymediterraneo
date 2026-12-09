@@ -109,7 +109,18 @@ service cloud.firestore {
         // só junto com a criação do perfil, e o perfil aponta para este nome
         && !exists(userPath(request.auth.uid))
         && getAfter(userPath(request.auth.uid)).data.username == name;
-      allow update: if false;
+      // Troca de e-mail: a dona do nome guarda o e-mail novo enquanto espera a confirmação
+      // (o login por nome.cmed tenta os dois) e, depois de confirmado, passa a apontar para ele.
+      // O e-mail só muda para o que está no login dela, que o Firebase já confirmou.
+      allow update: if verified()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'pendingEmail'])
+        && (request.resource.data.email == resource.data.email || request.resource.data.email == request.auth.token.email)
+        && (!('pendingEmail' in request.resource.data)
+            || (request.resource.data.pendingEmail is string
+                && request.resource.data.pendingEmail.size() <= 120
+                && request.resource.data.pendingEmail.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')));
       // Dev (limpar contas de teste) ou admin (excluir conta), nunca a própria.
       // A própria pessoa também pode soltar o nome antigo quando, depois de um reset,
       // refaz o cadastro escolhendo outro usuário (nesse momento ela ainda não tem perfil).
@@ -176,11 +187,13 @@ service cloud.firestore {
         && (request.resource.data.role == 'pendente'
             || (isSuperAdmin() && request.resource.data.role == 'admin'));
 
-      // A própria pessoa só pode trocar o nome e o setor.
+      // A própria pessoa só pode trocar o nome, o setor e o e-mail
+      // (este só para o que está no login dela, depois de confirmado pelo link do Firebase).
       // O admin pode trocar papel e status de qualquer um.
       allow update: if verified()
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.email == resource.data.email
+        && (request.resource.data.email == resource.data.email
+            || (request.auth.uid == uid && request.resource.data.email == request.auth.token.email))
         && request.resource.data.get('username', '') == resource.data.get('username', '')
         && request.resource.data.createdAt == resource.data.createdAt
         && str(request.resource.data.name, 1, 80)
@@ -189,7 +202,7 @@ service cloud.firestore {
         && tiSectorOk()
         && (
           (request.auth.uid == uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'updatedAt']))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'email', 'updatedAt']))
           ||
           (level() >= 4
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sector', 'role', 'active', 'updatedAt'])
