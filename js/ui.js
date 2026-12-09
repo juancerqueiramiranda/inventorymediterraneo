@@ -76,8 +76,14 @@ export function initModal() {
     if (typeof dialog._onClose === 'function') dialog._onClose();
     dialog._onClose = null;
   });
+  // Só fecha clicando no fundo escuro quando o clique COMEÇA e TERMINA nele.
+  // Selecionar um texto dentro da janela e soltar o mouse fora dela não fecha mais.
+  let pressedOnBackdrop = false;
+  dialog.addEventListener('pointerdown', (event) => { pressedOnBackdrop = event.target === dialog; });
   dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) closeModal();
+    const close = pressedOnBackdrop && event.target === dialog;
+    pressedOnBackdrop = false;
+    if (close) closeModal();
   });
 }
 
