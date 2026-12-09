@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.09.02';
+export const APP_VERSION = '2026.12.09.03';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -959,6 +959,211 @@ function expiryInfo(p) {
   if (days <= EXPIRY_WARN_DAYS) return { tone: 'low', days, label: days === 1 ? 'Vence amanhã' : `Vence em ${days} dias` };
   return { tone: 'ok', days, label: `Válido até ${fmtDay(p.expiresAt)}` };
 }
+// Faixas do painel de Validade (dias até vencer; só produtos com estoque)
+const EXPIRY_TABS = [
+  { key: 'vencidos', label: 'Vencidos', test: (d) => d < 0 },
+  { key: 'semana', label: 'Esta semana', test: (d) => d >= 0 && d <= 7 },
+  { key: 'mes', label: 'Este mês', test: (d) => d > 7 && d <= 30 },
+  { key: 'tres', label: '3 meses', test: (d) => d > 30 && d <= 90 }
+];
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoOf = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+const lastDayOf = (y, m) => new Date(y, m, 0).getDate();
+const fullYear = (y) => (y < 100 ? 2000 + y : y);
+
+// Entende a data digitada do jeito que vem na embalagem.
+// dd/mm/aaaa, dd/mm/aa, mm/aaaa, mm/aa (mês e ano = último dia do mês), ou só os números: 31032027, 032027, 0327.
+// Devolve { iso, monthOnly }, '' (vazio) ou null (não deu para entender).
+function parseDayText(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  const full = (d, m, y) => {
+    y = fullYear(y);
+    if (m < 1 || m > 12 || y < 2000 || y > 2100 || d < 1 || d > lastDayOf(y, m)) return null;
+    return { iso: isoOf(y, m, d), monthOnly: false };
+  };
+  const month = (m, y) => {
+    y = fullYear(y);
+    if (m < 1 || m > 12 || y < 2000 || y > 2100) return null;
+    return { iso: isoOf(y, m, lastDayOf(y, m)), monthOnly: true };
+  };
+  let m = t.match(/^(\d{1,2})\s*[\/.\-\s]\s*(\d{1,2})\s*[\/.\-\s]\s*(\d{2}|\d{4})$/);
+  if (m) return full(+m[1], +m[2], +m[3]);
+  m = t.match(/^(\d{1,2})\s*[\/.\-\s]\s*(\d{2}|\d{4})$/);
+  if (m) return month(+m[1], +m[2]);
+  if (/^\d+$/.test(t)) {
+    if (t.length === 8) return full(+t.slice(0, 2), +t.slice(2, 4), +t.slice(4));
+    if (t.length === 4) return month(+t.slice(0, 2), +t.slice(2));
+    if (t.length === 6) {
+      // 032027 (mês e ano) ou 310327 (dia, mês e ano com 2 dígitos)
+      const asMonth = /^(19|20)/.test(t.slice(2)) ? month(+t.slice(0, 2), +t.slice(2)) : null;
+      return asMonth || full(+t.slice(0, 2), +t.slice(2, 4), +t.slice(4));
+    }
+  }
+  return null;
+}
+
+// Hoje + n meses (se o dia não existir no mês, fica no último dia dele)
+function monthsFromToday(n) {
+  const now = new Date();
+  const total = now.getMonth() + n;
+  const y = now.getFullYear() + Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  return isoOf(y, month, Math.min(now.getDate(), lastDayOf(y, month)));
+}
+
+// "daqui a 4 meses", "venceu há 3 dias"…
+function distanceLabel(days) {
+  if (days === 0) return 'vence hoje';
+  if (days === 1) return 'vence amanhã';
+  const abs = Math.abs(days);
+  let span;
+  if (abs < 31) span = `${abs} ${abs === 1 ? 'dia' : 'dias'}`;
+  else if (abs < 365) {
+    const months = Math.round(abs / 30.4);
+    span = `${months} ${months === 1 ? 'mês' : 'meses'}`;
+  } else {
+    const years = Math.floor(abs / 365);
+    const rest = Math.round((abs - years * 365) / 30.4);
+    span = `${years} ${years === 1 ? 'ano' : 'anos'}${rest ? ` e ${rest} ${rest === 1 ? 'mês' : 'meses'}` : ''}`;
+  }
+  return days < 0 ? `venceu há ${span}` : `daqui a ${span}`;
+}
+
+// Campo de validade: digita (do jeito que estiver na embalagem), escolhe no calendário ou usa um atalho.
+function validityField(value = '') {
+  const text = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 12, placeholder: 'dd/mm/aaaa ou mm/aaaa', 'aria-label': 'Validade', value: value ? fmtDay(value) : '' });
+  const readout = h('p', { class: 'validity-read', 'aria-live': 'polite' });
+  const calBtn = h('button', { type: 'button', class: 'validity-cal', 'aria-label': 'Escolher no calendário', title: 'Escolher no calendário', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, calendarIcon());
+  const clearBtn = h('button', { type: 'button', class: 'chip chip-sm validity-clear' }, 'Sem validade');
+  let current = value || '';
+
+  const show = () => {
+    const parsed = parseDayText(text.value);
+    readout.className = 'validity-read';
+    clearBtn.classList.toggle('hidden', !text.value.trim());
+    if (parsed === '') { current = ''; readout.textContent = 'Sem validade: o produto não vence.'; return; }
+    if (parsed === null) { current = null; readout.textContent = 'Não entendi essa data. Ex.: 31/03/2027 ou 03/2027.'; readout.classList.add('bad'); return; }
+    current = parsed.iso;
+    const days = daysUntil(parsed.iso);
+    readout.textContent = `Vence em ${fmtDay(parsed.iso)}${parsed.monthOnly ? ' (último dia do mês)' : ''} · ${distanceLabel(days)}`;
+    readout.classList.add(days < 0 ? 'bad' : days <= EXPIRY_WARN_DAYS ? 'warn' : 'ok');
+  };
+  const set = (iso) => { text.value = iso ? fmtDay(iso) : ''; show(); text.dispatchEvent(new Event('change')); };
+
+  text.addEventListener('input', show);
+  // Ao sair do campo, mostra a data completa (03/2027 vira 31/03/2027)
+  text.addEventListener('blur', () => { if (current) text.value = fmtDay(current); });
+  calBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (calBtn.getAttribute('aria-expanded') === 'true') { closeCalendar(); return; }
+    openCalendar(calBtn, { value: current || '', years: true, onPick: set, onClear: () => set('') });
+  });
+  clearBtn.addEventListener('click', () => { set(''); text.focus(); });
+  const shortcuts = [[3, '+3 meses'], [6, '+6 meses'], [12, '+1 ano'], [24, '+2 anos']].map(([n, label]) =>
+    h('button', { type: 'button', class: 'chip chip-sm', title: `Hoje ${label.replace('+', 'mais ')}`, onclick: () => set(monthsFromToday(n)) }, label));
+
+  show();
+  return {
+    wrap: h('div', { class: 'validity-field' },
+      h('div', { class: 'validity-row' }, text, calBtn),
+      h('div', { class: 'validity-chips' }, ...shortcuts, clearBtn),
+      readout),
+    text,
+    read: () => current, // '' sem validade, null se não deu para entender, ou AAAA-MM-DD
+    set
+  };
+}
+
+// Com uma data por produto, ela é sempre a do que vence primeiro no estoque.
+// Se o estoque estava zerado, vale a data do que chegou.
+function mergedExpiry(current, stockBefore, incoming) {
+  if (!incoming) return current || '';
+  if (!current || stockBefore <= 0) return incoming;
+  return incoming < current ? incoming : current;
+}
+
+// Só trocar a data de validade (painel de validade)
+function openExpiryEdit(p) {
+  if (state.level < 2) return;
+  const validity = validityField(p.expiresAt || '');
+  const errorEl = h('p', { class: 'form-error', role: 'alert' });
+  const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Salvar validade');
+  const onsubmit = async (event) => {
+    event.preventDefault();
+    errorEl.textContent = '';
+    const expiresAt = validity.read();
+    if (expiresAt === null) { errorEl.textContent = 'Não entendi a data. Digite assim: 31/03/2027 ou 03/2027.'; return; }
+    if (expiresAt === (p.expiresAt || '')) { closeModal(); return; }
+    const { F, db } = state.fb;
+    await busy(save, async () => {
+      try {
+        await F.updateDoc(F.doc(db, 'products', p.id), { expiresAt, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+        closeModal();
+        toast(expiresAt ? `Validade de ${p.name}: ${fmtDay(expiresAt)}.` : `${p.name} ficou sem validade.`, 'success');
+      } catch (error) {
+        errorEl.textContent = friendlyError(error);
+      }
+    });
+  };
+  const form = h('form', { class: 'stack-form', novalidate: true, onsubmit },
+    h('p', { class: 'move-product' }, h('strong', {}, p.name), ` · ${fmtNum(p.quantity)} ${p.unit || 'un'} em estoque`),
+    field('Validade', validity.wrap, 'Se o que vencia já saiu do estoque, coloque a data do que sobrou.'),
+    errorEl,
+    h('div', { class: 'modal-actions' }, h('button', { type: 'button', class: 'btn btn-ghost', onclick: closeModal }, 'Cancelar'), save));
+  openModal({ title: 'Mudar validade', body: form });
+  validity.text.focus();
+}
+
+// Painel: validade em faixas (Vencidos, Esta semana, Este mês, 3 meses)
+function renderExpiryPanel() {
+  const panel = $('#expiry-panel');
+  panel.classList.toggle('hidden', !state.products.some((p) => p.expiresAt));
+  const groups = Object.fromEntries(EXPIRY_TABS.map((t) => [t.key, []]));
+  for (const p of state.products) {
+    if (!p.expiresAt || (Number(p.quantity) || 0) <= 0) continue;
+    const tab = EXPIRY_TABS.find((t) => t.test(daysUntil(p.expiresAt)));
+    if (tab) groups[tab.key].push(p);
+  }
+  for (const list of Object.values(groups)) list.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+  // Abre na primeira faixa com produtos, até a pessoa escolher outra
+  if (!state.expiryTabPicked || !state.expiryTab) {
+    state.expiryTab = EXPIRY_TABS.find((t) => groups[t.key].length)?.key || 'vencidos';
+  }
+  clear($('#expiry-tabs'), EXPIRY_TABS.map((t) => h('button', {
+    type: 'button', class: `chip chip-sm exp-tab exp-tab-${t.key}`, 'aria-pressed': String(state.expiryTab === t.key),
+    onclick: () => { state.expiryTab = t.key; state.expiryTabPicked = true; state.expiryShowAll = false; renderExpiryPanel(); }
+  }, t.label, h('span', { class: 'exp-tab-count' }, fmtNum(groups[t.key].length)))));
+
+  const items = groups[state.expiryTab];
+  const canAct = state.level >= 2;
+  const shown = state.expiryShowAll ? items : items.slice(0, 8);
+  clear($('#expiry-list'), items.length
+    ? shown.map((p) => {
+        const days = daysUntil(p.expiresAt);
+        const tone = days <= 0 ? 'out' : days <= EXPIRY_WARN_DAYS ? 'low' : 'ok';
+        return h('li', { class: 'exp-item' },
+          h('div', { class: 'list-main' },
+            h('strong', {}, p.name),
+            h('span', { class: 'muted small' }, `${fmtNum(p.quantity)} ${p.unit || 'un'} · vence ${fmtDay(p.expiresAt)}`)),
+          h('div', { class: 'exp-item-side' },
+            h('span', { class: `exp-badge ${tone}` }, distanceLabel(days).replace(/^./, (c) => c.toUpperCase())),
+            canAct ? h('div', { class: 'exp-actions' },
+              h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => openExpiryEdit(p) }, 'Mudar data'),
+              h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => openMovement(p, 'saida') }, 'Saída')) : null));
+      })
+    : h('li', { class: 'empty' }, {
+        vencidos: 'Nenhum produto vencido em estoque.',
+        semana: 'Nada vence nos próximos 7 dias.',
+        mes: 'Nada vence entre 8 e 30 dias.',
+        tres: 'Nada vence entre 1 e 3 meses.'
+      }[state.expiryTab]));
+  const more = $('#expiry-more');
+  more.classList.toggle('hidden', items.length <= 8);
+  more.textContent = state.expiryShowAll ? 'Mostrar menos' : `Ver todos os ${fmtNum(items.length)}`;
+}
+
 // Produto com estoque que já venceu ou vence logo
 const needsExpiryCare = (p) => (Number(p.quantity) || 0) > 0 && ['out', 'low'].includes(expiryInfo(p)?.tone);
 const cardsMode = () => window.matchMedia('(max-width: 720px)').matches;
@@ -1487,17 +1692,8 @@ function renderDashboard() {
   more.classList.toggle('hidden', sorted.length <= 8);
   more.textContent = `Ver os ${fmtNum(sorted.length)} em Produtos`;
 
-  // Validade: vencidos e vencendo (só o que ainda tem em estoque)
-  const expiring = state.products.filter(needsExpiryCare).sort((a, b) => daysUntil(a.expiresAt) - daysUntil(b.expiresAt));
-  $('#expiry-panel').classList.toggle('hidden', !state.products.some((p) => p.expiresAt));
-  clear($('#expiry-list'), expiring.length
-    ? expiring.slice(0, 8).map((p) => {
-        const info = expiryInfo(p);
-        return h('li', {},
-          h('div', { class: 'list-main' }, h('strong', {}, p.name), h('span', { class: 'muted small' }, `${fmtNum(p.quantity)} ${p.unit || 'un'} em estoque`)),
-          h('span', { class: `exp-badge ${info.tone}` }, info.label));
-      })
-    : h('li', { class: 'empty' }, `Nada vencido nem vencendo nos próximos ${EXPIRY_WARN_DAYS} dias.`));
+  // Validade: em faixas, só o que ainda tem em estoque
+  renderExpiryPanel();
 
   // Empréstimos atrasados
   const late = state.loans.filter((l) => loanState(l) === 'atrasado');
@@ -1712,14 +1908,13 @@ function openProductForm(product = null) {
     min: h('input', { type: 'number', min: 0, max: 1000000000, step: 1, value: p.minQuantity ?? 0, inputmode: 'numeric' }),
     location: h('input', { type: 'text', maxlength: 80, value: p.location || '', placeholder: 'Ex.: Almoxarifado, prateleira 2' }),
     notes: h('textarea', { maxlength: 500, rows: 2 }, p.notes || ''),
-    hasExpiry: h('input', { type: 'checkbox', checked: Boolean(p.expiresAt) }),
     made: dateInput(p.madeAt, { label: 'Escolher data', max: isoDay(new Date()) }),
-    expires: dateInput(p.expiresAt, { label: 'Escolher data' })
+    validity: validityField(p.expiresAt || '')
   };
-  const expiryBox = h('div', { class: `expiry-box span-2${p.expiresAt ? '' : ' hidden'}` },
-    field('Fabricado em', inputs.made.wrap, 'Opcional'),
-    field('Válido até', inputs.expires.wrap, `Avisa ${EXPIRY_WARN_DAYS} dias antes de vencer.`));
-  inputs.hasExpiry.addEventListener('change', () => expiryBox.classList.toggle('hidden', !inputs.hasExpiry.checked));
+  // Fabricação quase nunca é usada: fica escondida atrás de um link (aparece se o produto já tiver)
+  const madeBox = h('div', { class: `span-2${p.madeAt ? '' : ' hidden'}` }, field('Fabricado em', inputs.made.wrap, 'Opcional'));
+  const madeLink = h('button', { type: 'button', class: `link small made-link span-2${p.madeAt ? ' hidden' : ''}`,
+    onclick: () => { madeBox.classList.remove('hidden'); madeLink.classList.add('hidden'); } }, '+ Data de fabricação');
   const errorEl = h('p', { class: 'form-error', role: 'alert' });
   const noTaxonomy = !state.categories.length && !state.groups.length;
 
@@ -1732,8 +1927,9 @@ function openProductForm(product = null) {
     field(editing ? 'Quantidade atual' : 'Quantidade inicial', inputs.quantity, editing ? 'Para mudar, use Entrada, Saída ou Contagem.' : null),
     field('Estoque mínimo', inputs.min, 'Abaixo disso o produto aparece em "Precisam de reposição".'),
     h('div', { class: 'span-2' }, field('Onde fica', inputs.location)),
-    h('label', { class: 'check expiry-toggle span-2' }, inputs.hasExpiry, h('span', {}, 'Este produto tem validade')),
-    expiryBox,
+    h('div', { class: 'span-2' }, field('Validade', inputs.validity.wrap, `Opcional: em branco, o produto não vence. O aviso aparece ${EXPIRY_WARN_DAYS} dias antes.`)),
+    madeLink,
+    madeBox,
     h('div', { class: 'span-2' }, field('Observações', inputs.notes)),
     noTaxonomy ? h('p', { class: 'muted small span-2' }, state.level >= 3 ? 'Dica: crie grupos e setores em "Grupos e setores" para organizar melhor.' : 'Ainda não há grupos nem setores. Um gestor pode criá-los.') : null,
     h('div', { class: 'span-2' }, errorEl),
@@ -1757,10 +1953,10 @@ async function saveProduct(event, product, inputs, errorEl) {
   const quantity = product ? product.quantity : intOrNull(inputs.quantity.value);
   if (!name) { errorEl.textContent = 'Dê um nome ao produto.'; return; }
   if (quantity === null || minQuantity === null) { errorEl.textContent = 'Quantidades precisam ser números inteiros, de 0 para cima.'; return; }
-  const withExpiry = inputs.hasExpiry.checked;
-  const madeAt = withExpiry ? inputs.made.input.value : '';
-  const expiresAt = withExpiry ? inputs.expires.input.value : '';
-  if (withExpiry && !expiresAt) { errorEl.textContent = 'Escolha até quando o produto é válido (ou desmarque "tem validade").'; return; }
+  const expiresAt = inputs.validity.read();
+  if (expiresAt === null) { errorEl.textContent = 'Não entendi a validade. Digite assim: 31/03/2027 ou 03/2027 (ou deixe em branco).'; return; }
+  const madeAt = inputs.made.input.value;
+  const withExpiry = Boolean(expiresAt || madeAt);
   if (madeAt && expiresAt && madeAt > expiresAt) { errorEl.textContent = 'A data de fabricação está depois da validade.'; return; }
 
   const dup = state.products.find((p) => p.id !== product?.id && normalize(p.name) === normalize(name));
@@ -1854,6 +2050,29 @@ function openMovement(p, type) {
   const notePh = { entrada: 'Ex.: Nota fiscal 1234, doação', saida: 'Ex.: Para a sala 3B, prof. Ana', ajuste: 'Ex.: Inventário de fim de semestre' };
 
   const qty = h('input', { type: 'number', min: type === 'ajuste' ? 0 : 1, max: type === 'saida' ? p.quantity : 1000000000, step: 1, required: true, inputmode: 'numeric', value: type === 'ajuste' ? p.quantity : '' });
+  // Entrada: validade do que chegou. Produto com validade já mostra o campo; sem validade, fica atrás de um link.
+  const validity = type === 'entrada' ? validityField('') : null;
+  const validityNote = h('p', { class: 'muted small validity-merge', 'aria-live': 'polite' });
+  const validityBox = validity ? h('div', { class: p.expiresAt ? '' : 'hidden' },
+    field('Validade do que chegou', validity.wrap, p.expiresAt ? `Hoje o produto está marcado com ${fmtDay(p.expiresAt)}. Deixe em branco se for a mesma.` : 'Opcional.'),
+    validityNote) : null;
+  const validityLink = validity && !p.expiresAt ? h('button', { type: 'button', class: 'link small made-link',
+    onclick: () => { validityBox.classList.remove('hidden'); validityLink.classList.add('hidden'); validity.text.focus(); } }, '+ Informar validade') : null;
+  // Explica qual data o produto vai mostrar depois da entrada
+  const explainMerge = () => {
+    const incoming = validity.read();
+    if (!incoming) { validityNote.textContent = ''; return; }
+    const stock = Number(p.quantity) || 0;
+    const final = mergedExpiry(p.expiresAt, stock, incoming);
+    validityNote.textContent = !p.expiresAt ? `O produto passa a ter validade: ${fmtDay(final)}.`
+      : stock <= 0 ? `Como o estoque estava zerado, a validade passa a ser ${fmtDay(final)}.`
+      : final === p.expiresAt && incoming !== p.expiresAt ? `O produto continua marcado com ${fmtDay(p.expiresAt)}, porque o que já estava no estoque vence primeiro.`
+      : final !== p.expiresAt ? `O produto passa a ser marcado com ${fmtDay(final)}, que vence primeiro.` : '';
+  };
+  if (validity) {
+    validity.text.addEventListener('input', explainMerge);
+    validity.text.addEventListener('change', explainMerge);
+  }
   const note = h('input', { type: 'text', maxlength: 200, placeholder: notePh[type] });
   const preview = h('p', { class: 'move-preview', 'aria-live': 'polite' });
   const errorEl = h('p', { class: 'form-error', role: 'alert' });
@@ -1868,9 +2087,11 @@ function openMovement(p, type) {
   qty.addEventListener('input', updatePreview);
   updatePreview();
 
-  const form = h('form', { class: 'stack-form', novalidate: true, onsubmit: (e) => saveMovement(e, p, type, qty, note, errorEl) },
+  const form = h('form', { class: 'stack-form', novalidate: true, onsubmit: (e) => saveMovement(e, p, type, qty, note, errorEl, validity) },
     h('p', { class: 'move-product' }, h('strong', {}, p.name), p.code ? ` · ${p.code}` : ''),
     field(qtyLabel[type], qty),
+    validityBox,
+    validityLink,
     field(type === 'saida' ? 'Para onde / para quem' : 'Observação', note),
     preview,
     errorEl,
@@ -1881,16 +2102,18 @@ function openMovement(p, type) {
   openModal({ title: titles[type], body: form });
 }
 
-async function saveMovement(event, p, type, qtyInput, noteInput, errorEl) {
+async function saveMovement(event, p, type, qtyInput, noteInput, errorEl, validity = null) {
   event.preventDefault();
   errorEl.textContent = '';
   const n = intOrNull(qtyInput.value);
   if (n === null || (type !== 'ajuste' && n === 0)) { haptic('erro'); errorEl.textContent = 'Digite uma quantidade válida.'; return; }
+  const incoming = validity ? validity.read() : '';
+  if (incoming === null) { haptic('erro'); errorEl.textContent = 'Não entendi a validade. Digite assim: 31/03/2027 ou 03/2027 (ou deixe em branco).'; return; }
   haptic();
 
   await busy(event.submitter, async () => {
     try {
-      await registerMovement(p, type, n, noteInput.value);
+      await registerMovement(p, type, n, noteInput.value, { expiresAt: incoming });
       closeModal();
       toast(type === 'entrada' ? 'Entrada registrada.' : type === 'saida' ? 'Saída registrada.' : 'Contagem registrada.', 'success');
     } catch (error) {
@@ -1900,7 +2123,7 @@ async function saveMovement(event, p, type, qtyInput, noteInput, errorEl) {
 }
 
 // Grava a movimentação e o novo estoque juntos (o banco recusa um sem o outro)
-async function registerMovement(p, type, n, note) {
+async function registerMovement(p, type, n, note, { expiresAt: incoming = '' } = {}) {
   const { F, db } = state.fb;
   await F.runTransaction(db, async (tx) => {
     const ref = F.doc(db, 'products', p.id);
@@ -1915,7 +2138,13 @@ async function registerMovement(p, type, n, note) {
       productId: p.id, productName: snap.data().name, type, quantity: n, before, after,
       note: String(note || '').trim().slice(0, 200), by: state.user.uid, byName: myName(), at: F.serverTimestamp()
     });
-    tx.update(ref, { quantity: after, lastMovementId: movRef.id, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid });
+    const update = { quantity: after, lastMovementId: movRef.id, updatedAt: F.serverTimestamp(), updatedBy: state.user.uid };
+    // Entrada com validade: o produto fica com a data do que vence primeiro
+    if (type === 'entrada' && incoming) {
+      const final = mergedExpiry(snap.data().expiresAt || '', before, incoming);
+      if (final !== (snap.data().expiresAt || '')) update.expiresAt = final;
+    }
+    tx.update(ref, update);
   });
 }
 
@@ -3496,6 +3725,7 @@ function bindStaticUi() {
       if (window.matchMedia('(max-width: 860px)').matches) $('#low-list').closest('.panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
+  $('#expiry-more').addEventListener('click', () => { state.expiryShowAll = !state.expiryShowAll; renderExpiryPanel(); });
   $('#low-more').addEventListener('click', () => {
     state.stockFilter = state.panelFilter === 'todos' ? '' : state.panelFilter || 'repor';
     renderProducts(); showSection('produtos');
