@@ -1733,6 +1733,7 @@ textarea:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .date-btn:
 .validity-cal svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .validity-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .validity-clear { color: var(--ink-3, #6b7a8c); border-style: dashed; }
+.validity-month[aria-pressed="true"] { background: var(--aegean); border-color: var(--aegean); color: #fff; }
 .validity-read { margin: 0; font-size: 0.86rem; color: var(--ink-2); min-height: 1.2em; }
 .validity-read.ok { color: #1f7a55; }
 .validity-read.warn { color: #8a5a10; }
