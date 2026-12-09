@@ -3,7 +3,7 @@ import { initFirebase, isConfigured, SDK_VERSION } from './firebase.js';
 import { createDev } from './dev.js';
 
 // Versão do sistema (mostrada no Diagnóstico e nos registros de erro). Atualize a cada publicação importante.
-export const APP_VERSION = '2026.12.09.05';
+export const APP_VERSION = '2026.12.09.06';
 import {
   h, clear, $, $$, toast, openModal, closeModal, initModal, confirmDialog,
   fmtDate, fmtDateTime, fmtNum, toDate, debounce, normalize, downloadCsv, field, selectEl, openCalendar, closeCalendar, initCustomSelects, closeSelectList,
@@ -1155,7 +1155,18 @@ function mergedExpiry(current, stockBefore, incoming) {
   return incoming < current ? incoming : current;
 }
 
-// Só trocar a data de validade (painel de validade)
+// Explica qual data o produto vai mostrar depois de uma entrada com validade
+function mergeMessage(p, incoming) {
+  if (!incoming) return '';
+  const stock = Number(p.quantity) || 0;
+  const final = mergedExpiry(p.expiresAt, stock, incoming);
+  return !p.expiresAt ? `O produto passa a ter validade: ${fmtDay(final)}.`
+    : stock <= 0 ? `Como o estoque estava zerado, a validade passa a ser ${fmtDay(final)}.`
+    : final === p.expiresAt && incoming !== p.expiresAt ? `O produto continua marcado com ${fmtDay(p.expiresAt)}, porque o que já estava no estoque vence primeiro.`
+    : final !== p.expiresAt ? `O produto passa a ser marcado com ${fmtDay(final)}, que vence primeiro.` : '';
+}
+
+// Só trocar a data de validade (painel de validade e menu Mais do produto)
 function openExpiryEdit(p) {
   if (state.level < 2) return;
   const validity = validityField(p.expiresAt || '');
@@ -1888,6 +1899,7 @@ function renderProducts() {
           h('div', { class: 'more-menu', role: 'menu' },
             h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openProductForm(p); } }, 'Editar'),
             h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openMovement(p, 'ajuste'); } }, 'Contagem de estoque'),
+            h('button', { type: 'button', role: 'menuitem', onclick: () => { menu.open = false; openExpiryEdit(p); } }, p.expiresAt ? 'Mudar validade' : 'Informar validade'),
             h('button', { type: 'button', role: 'menuitem', disabled: !p.quantity, onclick: () => { menu.open = false; openLoanForm(p); } }, 'Emprestar'),
             h('button', { type: 'button', role: 'menuitem', class: 'danger', onclick: () => { menu.open = false; deleteProduct(p); } }, 'Excluir')));
         actions.push(menu);
@@ -1932,13 +1944,32 @@ function quickPanel(p) {
   };
   const set = (n) => { const v = Math.max(1, Math.min(max, n)); input.value = v; q.qty = v; sync(); };
   input.addEventListener('input', () => { q.qty = intOrNull(input.value) || 1; sync(); });
+
+  // Entrada rápida (celular): validade do que chegou, igual à janela de Entrada do computador.
+  // O que foi digitado fica guardado em state.quick, porque a lista é redesenhada quando o estoque muda.
+  const validity = isOut ? null : validityField(q.exp || '');
+  const expNote = h('p', { class: 'muted small validity-merge', 'aria-live': 'polite' });
+  const expBox = validity ? h('div', { class: `quick-exp${p.expiresAt || q.showExp ? '' : ' hidden'}` },
+    field('Validade do que chegou', validity.wrap, p.expiresAt ? `Hoje: ${fmtDay(p.expiresAt)}. Em branco se for a mesma.` : 'Opcional.'),
+    expNote) : null;
+  const expLink = validity && !p.expiresAt && !q.showExp ? h('button', { type: 'button', class: 'link small made-link',
+    onclick: () => { q.showExp = true; expBox.classList.remove('hidden'); expLink.classList.add('hidden'); validity.text.focus(); } }, '+ Informar validade') : null;
+  if (validity) {
+    const keep = () => { q.exp = validity.peek() || ''; expNote.textContent = mergeMessage(p, validity.peek()); };
+    validity.text.addEventListener('input', keep);
+    validity.text.addEventListener('change', keep);
+    keep();
+  }
+
   go.addEventListener('click', () => {
     const n = intOrNull(input.value);
     if (!n) return;
+    const incoming = validity && !expBox.classList.contains('hidden') ? validity.read() : '';
+    if (incoming === null) { haptic('erro'); toast('Confira a validade: digite assim 31/03/2027 (ou deixe em branco).', 'error'); validity.text.focus(); return; }
     haptic();
     busy(go, async () => {
       try {
-        await registerMovement(p, q.type, n, '');
+        await registerMovement(p, q.type, n, '', { expiresAt: incoming });
         state.quick = null;
         toast(isOut ? `Saída de ${fmtNum(n)} ${p.unit || 'un'} registrada.` : `Entrada de ${fmtNum(n)} ${p.unit || 'un'} registrada.`, 'success');
         renderProducts();
@@ -1962,7 +1993,9 @@ function quickPanel(p) {
         go),
       h('div', { class: 'quick-presets' },
         [5, 10, 20].map((n) => h('button', { type: 'button', class: 'chip', disabled: n > max, onclick: () => set(n) }, String(n))),
-        isOut && max > 1 ? h('button', { type: 'button', class: 'chip', onclick: () => set(max) }, `Tudo (${fmtNum(max)})`) : null)));
+        isOut && max > 1 ? h('button', { type: 'button', class: 'chip', onclick: () => set(max) }, `Tudo (${fmtNum(max)})`) : null),
+      expLink,
+      expBox));
 }
 
 function openProductForm(product = null) {
@@ -2130,16 +2163,7 @@ function openMovement(p, type) {
   const validityLink = validity && !p.expiresAt ? h('button', { type: 'button', class: 'link small made-link',
     onclick: () => { validityBox.classList.remove('hidden'); validityLink.classList.add('hidden'); validity.text.focus(); } }, '+ Informar validade') : null;
   // Explica qual data o produto vai mostrar depois da entrada
-  const explainMerge = () => {
-    const incoming = validity.peek();
-    if (!incoming) { validityNote.textContent = ''; return; }
-    const stock = Number(p.quantity) || 0;
-    const final = mergedExpiry(p.expiresAt, stock, incoming);
-    validityNote.textContent = !p.expiresAt ? `O produto passa a ter validade: ${fmtDay(final)}.`
-      : stock <= 0 ? `Como o estoque estava zerado, a validade passa a ser ${fmtDay(final)}.`
-      : final === p.expiresAt && incoming !== p.expiresAt ? `O produto continua marcado com ${fmtDay(p.expiresAt)}, porque o que já estava no estoque vence primeiro.`
-      : final !== p.expiresAt ? `O produto passa a ser marcado com ${fmtDay(final)}, que vence primeiro.` : '';
-  };
+  const explainMerge = () => { validityNote.textContent = mergeMessage(p, validity.peek()); };
   if (validity) {
     validity.text.addEventListener('input', explainMerge);
     validity.text.addEventListener('change', explainMerge);
